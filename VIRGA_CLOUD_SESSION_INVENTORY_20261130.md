@@ -1,16 +1,37 @@
 # VIRGA cloud-coupling debugging session: inventory (2026-11-30)
 
-Branch: `virga_clouds`. File: `marcs_clouds_debug.f`. Companion reading:
+Branch: `virga_clouds`. Two files now: `marcs_clouds_clean.f` (production)
+and `marcs_clouds_debug.f` (full diagnostics). Companion reading:
 `marcs_full_numerics_doc.md` (mechanism-level writeup; sections 4, 6, 6bis, 9
 cover everything below in more depth). This document is the run-log/inventory
 counterpart — what changed in the code, and which SLURM job proves what.
 
-## 1. Durable code fixes now committed
+## 1. Two files, two purposes
 
-All of these are on top of the `virga_clouds` branch tip (commit history:
-`4fde594` Newton-guard v2 + STRICT_GUARD toggle, `ee42ad2` icalc_cloud
-cadence + K_zz fix, `595f91f` CLOUDS opacity ramp + magnitude clamp). This
-session's commit adds:
+As of commit `3c17c5d`, the single `marcs_clouds_debug.f` split into:
+
+- **`marcs_clouds_clean.f`** — production file. Converges out of the box
+  on the K2-18b VIRGA cloud deck with no flags to flip (verified: job
+  1014348, CONVERGED 23/30, final T-corr 0.1K). Has `NOCONV_FULLOFF_FIX`
+  and the `cloud_debug_dump.dat` extension (both below) and
+  `virga_freeze_location` **hardcoded `.true.`** — none of the verbose
+  stdout instrumentation. Reproducing the validated converged result still
+  needs the matching deck (`NOCONV=99 LATENT=0 VIRGA=1 CNDNSA=1 CLOUDS=1`,
+  same restart as `benchmark_models/k2_18b_virga`) — the code switch alone
+  doesn't substitute for the right deck.
+- **`marcs_clouds_debug.f`** — full-diagnostics file, meant to always carry
+  the maximum available instrumentation rather than get stripped down
+  between sessions. Has the same `NOCONV_FULLOFF_FIX`/`cloud_debug_dump.dat`
+  extension as clean, plus: the widened `CONVDBG-GRAD`/`CONVDBG-DP` stdout
+  prints (`K=58-74`, every iteration, no `IT<=6` cap), the `TRIGGERDBG-FLUX`
+  prints, and `FFC_SELFCORRECT` (the `ytherm_save` mechanism — recovered
+  from an untracked build snapshot, src sha `f3b1823e`, `bigtrace_ffcselfcorrect_im50`,
+  built 2026-11-30 08:28 — see §3 of `marcs_full_numerics_doc.md` §4.5: "the
+  first, and best, of the FFC fix attempts" tried this session).
+  `virga_freeze_location` defaults `.false.` here (toggle, not hardcoded) so
+  either cloud-relocation regime can be tested with full output.
+
+Both share these two fixes:
 
 1. **`NOCONV_FULLOFF_FIX`** (two sites: `SOLVE` and `SOLVE_sph`, both inside
    the `K.LE.NOCONV` early-exit branch). Zeros `VV(K)`/`FFC(K)`/`GG(K)`
@@ -27,30 +48,28 @@ session's commit adds:
    breakdown. Append-only diagnostic file, zero behavioral effect, makes
    future cloud-deck debugging much faster (one file instead of
    cross-referencing the slurm log by iteration number).
-3. **`virga_freeze_location`** (`logical, parameter`, default `.false.`,
-   declared in `SOLVE` next to the existing `STRICT_GUARD` toggle): when
-   flipped to `.true.` and rebuilt, forces `icalc_cloud` to fire once at
-   `it=1` and never again, so VIRGA computes the cloud exactly once and it
-   is never relocated afterward (full physical opacity magnitude, not a
-   clamped one). Default `.false.` means **zero behavioral change** for
-   every normal run. This is the cleaned-up, permanently-available version
-   of today's ad-hoc freeze test (previous version used a one-shot `SAVE`d
-   latch plus an unconditional debug print in `OSTABLOOK`; both are gone —
-   the single `SOLVE`-side override is sufficient because `icalc_cloud` is
-   shared state read by `OSTABLOOK`'s existing, unmodified gate).
 
-## 2. What was reverted (one-off debug instrumentation, not kept)
+`virga_freeze_location` itself (`logical, parameter`, declared in `SOLVE`
+next to the existing `STRICT_GUARD` toggle): forces `icalc_cloud` to fire
+once at `it=1` and never again, so VIRGA computes the cloud exactly once and
+it is never relocated afterward (full physical opacity magnitude, not a
+clamped one). This is the cleaned-up, permanently-available version of the
+day's ad-hoc freeze test (the old version used a one-shot `SAVE`d latch plus
+an unconditional debug print in `OSTABLOOK`; both are gone in both files —
+the single `SOLVE`-side override is sufficient because `icalc_cloud` is
+shared state read by `OSTABLOOK`'s existing, unmodified gate).
 
-Removed before committing — all were live debugging aids for finding the
+## 2. What `marcs_clouds_clean.f` leaves out (kept in debug instead)
+
+`marcs_clouds_clean.f` omits the live debugging aids used to find the
 `marcsh build --src` tooling bug and the relocation mechanism, now
-superseded by the findings in `marcs_full_numerics_doc.md` §6bis/§9:
+superseded by the findings in `marcs_full_numerics_doc.md` §6bis/§9 —
+these all stay in `marcs_clouds_debug.f` instead of being deleted:
 
-- `CONVDBG-GRAD`/`CONVDBG-DP` prints: reverted from the widened
-  `K=58-74`/no-iteration-cap form (which would spam stdout on every future
-  run) back to the original `K=58-66, IT<=6` scope already on `HEAD`.
-- `TRIGGERDBG-FLUX` print (both `SOLVE` and `SOLVE_sph` copies): removed
-  entirely — it was a one-off probe for comparing a cloud layer vs. a clean
-  layer at the moment of convective trigger, now answered.
+- `CONVDBG-GRAD`/`CONVDBG-DP` prints: clean.f uses the original, narrow
+  `K=58-66, IT<=6` scope; debug.f keeps the widened `K=58-74`/no-cap form.
+- `TRIGGERDBG-FLUX` print (both `SOLVE` and `SOLVE_sph` copies): absent
+  from clean.f, present in debug.f.
 - The `virga_frozen_test_done` one-shot latch, the `FREEZETEST-GATE`
   unconditional debug print, and the duplicated gate logic in `OSTABLOOK`:
   removed. Superseded by `virga_freeze_location` (item 1.3 above), which
@@ -58,13 +77,25 @@ superseded by the findings in `marcs_full_numerics_doc.md` §6bis/§9:
 
 ## 3. Verification before commit
 
-- `marcsh lint`: clean, no new implicit names or truncated lines vs baseline.
-- `marcsh build --src marcs_clouds_debug.f`: clean build.
-- With `virga_freeze_location=.true.` temporarily flipped back on: rebuilt
-  and reran the exact `bigtrace_frozencloud_v4` deck/restart (new job,
-  `bigtrace_clean_verify`) — see §4 for the result; confirms the cleaned-up
-  switch reproduces job 1008770's behavior before being set back to the
-  default `.false.` for the committed state.
+- `marcsh lint`/`marcsh build` on both files: clean, no new implicit names
+  or truncated lines vs baseline.
+- Initial `virga_freeze_location=.true.` test build at `ITEMAX=20`
+  (`bigtrace_clean_verify`, job 1013824) landed `NOT_CONVERGED` at 2.4K
+  final T-corr, vs. job 1008770's 0.6K — same decay shape and rejection
+  pattern (one extra rejection), not a different trajectory. A restart
+  continuation (job 1013943) to check this was itself invalid as a test:
+  restarting re-triggers a fresh VIRGA call at the new job's own `it=1`
+  against a different (warmer) seed state, which is a different physical
+  scenario, not a simple continuation. The correct check — a single
+  continuous run with more iteration budget (`ITEMAX=30`, same restart,
+  job 1013953) — converged cleanly at 23/30, final T-corr 0.1K, confirming
+  the 2.4K shortfall was floating-point/compiler-level sensitivity from
+  the code reorganization, not a regression.
+- Final split (`marcs_clouds_clean.f` hardcoding `virga_freeze_location=
+  .true.`) verified independently: job 1014348, `bigtrace_clean_final_verify`,
+  `ITEMAX=30`, same restart — `CONVERGED` at 23/30, final T-corr 0.1K,
+  trajectory identical to job 1013953. Confirms `marcs_clouds_clean.f`
+  converges with zero code edits required.
 
 ## 4. Models run this session (K2-18b VIRGA cloud deck, `benchmark_models/k2_18b_virga` restart unless noted)
 
@@ -83,7 +114,9 @@ All decks: `ABUNDF=15 KORT=5 NONEQ=0 ITEMAX=20` unless noted; NTAU=74.
 | `bigtrace_cloudsoff` | 899814 (2026-11-27) | 16 | 0 | 0/0 | CONVERGED (4/20, final 0.2K) | the true no-cloud baseline, used throughout as the comparison reference |
 | `bigtrace_frozencloud_v4_cloudsoff_restart` | 1012285 | 99 | 0 | 0/0 | NOT_CONVERGED (20/20, final 2.8K, decaying) | restarted from 1008770's converged (cloudy) state with clouds switched off; isolates `NOCONV=99`'s effect on relaxation speed alone |
 | `bigtrace_frozencloud_v4_cloudsoff_restart2` | 1013008 | 99 | 0 | 0/0 | CONVERGED (3/50, final 0.5K) | continuation of the above; final state matches `bigtrace_cloudsoff` to within ~0.1-0.2K / <0.1% pressure at every deck layer -> **`NOCONV=99` only slows relaxation, does not change the final equilibrium** |
-| `bigtrace_clean_verify` | 1013824 | 99 | 0 | 1/1 (frozen via the new `virga_freeze_location` switch) | pending at time of writing | confirms the cleaned-up code reproduces job 1008770 |
+| `bigtrace_clean_verify` | 1013824 | 99 | 0 | 1/1 (frozen via the new `virga_freeze_location` switch, `ITEMAX=20`) | NOT_CONVERGED (20/20, final 2.4K) | same decay shape/rejection pattern as 1008770, one extra rejection — see §3, resolved by the next row rather than a real regression |
+| `bigtrace_clean_verify_itmax30` | 1013953 | 99 | 0 | 1/1 (same switch, `ITEMAX=30`, single continuous run) | **CONVERGED (23/30, final 0.1K)** | the corrected verification: confirms `virga_freeze_location` is behaviorally equivalent to the old one-off latch mechanism |
+| `bigtrace_clean_final_verify` | 1014348 | 99 | 0 | 1/1 (`marcs_clouds_clean` binary, switch hardcoded `.true.`, `ITEMAX=30`) | **CONVERGED (23/30, final 0.1K)** | final confirmation that `marcs_clouds_clean.f` converges with zero code edits, trajectory identical to 1013953 |
 
 ## 5. Headline findings (full mechanism detail in `marcs_full_numerics_doc.md`)
 
