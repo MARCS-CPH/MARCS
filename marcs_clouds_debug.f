@@ -8870,6 +8870,11 @@ C unconditional below) or a physically-positive-definite quantity
 C (T, PE, P, PR) being driven to <=0. Default .false. keeps the
 C existing ratio-based behavior completely unchanged.
       logical, parameter :: STRICT_GUARD = .false.
+C VIRGA_FREEZE_LOCATION (2026-11-30): test switch, default OFF. When
+C .true., icalc_cloud fires once at it=1 and never again, isolating
+C cloud relocation from opacity magnitude (marcs_full_numerics_doc.md
+C section 6bis). Flip to .true. and rebuild to reproduce that test.
+      logical, parameter :: virga_freeze_location = .false.
       integer :: iv, gd_bk, gd_bv, gd_k(6)
       real*8 :: gd_c(6), gd_s(6), gd_r(6), gd_x
       logical :: gd_bad
@@ -9090,6 +9095,9 @@ C whether recomputing VIRGA on every Newton rejection matters.
       endif
       if (it.eq.itmax) then
        icalc_cloud=1
+      endif
+      if (virga_freeze_location .and. it.gt.1) then
+       icalc_cloud=0
       endif
 C
 C IN THIS SECTION THE MEAN INTENSITY IS ELIMINATED IN THE TRANSPORT EQUA
@@ -9982,6 +9990,17 @@ C ******* NEXT STATEMENT FIXES T80G4M0 BUT NOT TESTED FOR ALL MODELS
       DG(K)=0.
       DP(K)=0.
       DP(K+NTAU-1)=0.
+C NOCONV_FULLOFF_FIX (2026-11-30): this branch zeroed the D-equation
+C outputs but never VV/FFC/GG themselves -- those only reset via the
+C hysteresis check below, which lives in the K>NOCONV branch and is
+C never reached here. A restart archive with convection already
+C active left these frozen at their stale inherited value forever
+C whenever NOCONV>=NTAU (or just large). Zero them explicitly so
+C "no convection" actually means no convection, not "whatever was
+C inherited never gets touched."
+      VV(K)=0.D0
+      FFC(K)=0.D0
+      GG(K)=0.D0
 205   CONTINUE
 C
 C VFIX OPTION
@@ -10472,18 +10491,21 @@ C watched building up iteration-to-iteration.
       OPEN(UNIT=774,FILE='cloud_debug_dump.dat',POSITION='APPEND',
      &     STATUS='UNKNOWN')
       IF (IT.EQ.1) THEN
-        WRITE(774,'(A)') '  IT    K TBAD  ROSS         ROSST'//
+        WRITE(774,'(A)') '  IT    K TBAD GBK  GBV TTCUR        '//
+     &  'FFCCUR       VVCUR        PPECUR       PPRCUR       '//
+     &  'PPCUR        ROSS         ROSST'//
      &  '        ROSSPE       GAS_OPAC     ROSS_NC      '//
      &  'TTT_RAW_D    TTT_RAW_S    RT_RAW       TTT_FIN_D'//
      &  '    TTT_FIN_S    RT_FIN       T_WANT'
       ENDIF
       DO 9604 K=1,NTAU
-        WRITE(774,9779) IT,K,ibad_dbg,ROSS(K),ROSST(K),ROSSPE(K),
+        WRITE(774,9779) IT,K,ibad_dbg,gd_bk,gd_bv,TT(K),FFC(K),VV(K),
+     &    PPE(K),PPR(K),PP(K),ROSS(K),ROSST(K),ROSSPE(K),
      &    gas_opac(K),ROSS_NC(K),TTTDIAG_RAW(K),TTTSUB_RAW(K),
      &    RT_RAW(K),TTTDIAG_FIN(K),TTTSUB_FIN(K),RT_FIN(K),T_SNAP(K)
 9604  CONTINUE
       CLOSE(774)
-9779  FORMAT(I4,I5,I3,1P12E13.4)
+9779  FORMAT(I4,I5,I3,I4,I5,1P18E13.4)
 C
 C
 999   FORMAT(I3,1P5E10.3)
@@ -12143,6 +12165,17 @@ C ******* NEXT STATEMENT FIXES T80G4M0 BUT NOT TESTED FOR ALL MODELS
       DG(K)=0.
       DP(K)=0.
       DP(K+NTAU-1)=0.
+C NOCONV_FULLOFF_FIX (2026-11-30): this branch zeroed the D-equation
+C outputs but never VV/FFC/GG themselves -- those only reset via the
+C hysteresis check below, which lives in the K>NOCONV branch and is
+C never reached here. A restart archive with convection already
+C active left these frozen at their stale inherited value forever
+C whenever NOCONV>=NTAU (or just large). Zero them explicitly so
+C "no convection" actually means no convection, not "whatever was
+C inherited never gets touched."
+      VV(K)=0.D0
+      FFC(K)=0.D0
+      GG(K)=0.D0
 205   CONTINUE
 C
 C VFIX OPTION
