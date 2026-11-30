@@ -8816,6 +8816,11 @@ C Cloud-free (gas-only) Rosseland mean, for TRYCK's CLDOM pressure fix.
       DIMENSION TTTDIAG_RAW(NDP),TTTSUB_RAW(NDP),RT_RAW(NDP)
       DIMENSION TTTDIAG_FIN(NDP),TTTSUB_FIN(NDP),RT_FIN(NDP)
       DIMENSION T_SNAP(NDP)
+C FFC_SELFCORRECT (2026-11-28): see earlier test -- best result so
+C far (3 rejections vs standard's 4, final T-corr -75K vs 392K).
+C Re-testing at ITEMAX=50 to see if given enough iterations it
+C actually converges, rather than just ending in a calmer state.
+      real*8 :: ytherm_save(ndp)
       INTEGER ibad_dbg
       LOGICAL :: trace_opened_dbg = .FALSE.
       LOGICAL :: mihal_opened_dbg = .FALSE.
@@ -8873,7 +8878,7 @@ C existing ratio-based behavior completely unchanged.
 C VIRGA_FREEZE_LOCATION (2026-11-30): test switch, default OFF. When
 C .true., icalc_cloud fires once at it=1 and never again, isolating
 C cloud relocation from opacity magnitude (marcs_full_numerics_doc.md
-C section 6bis). Flip to .true. and rebuild to reproduce that test.
+C section 6bis; production default lives in marcs_clouds_clean.f).
       logical, parameter :: virga_freeze_location = .false.
       integer :: iv, gd_bk, gd_bv, gd_k(6)
       real*8 :: gd_c(6), gd_s(6), gd_r(6), gd_x
@@ -9933,11 +9938,20 @@ C GRADIENT DIFFERENCE
       Y=1.+GG(K)
       YY=-GG(K)/Y
       GRAD=log(TT(K)/TT(K-1))/log(PP(K)/PP(K-1))
-      IF (K.GE.58 .AND. K.LE.66 .AND. IT.LE.6) WRITE(*,97720)
-     &  IT,K,DELP,DELT,PM,TM,PP(K),PP(K-1),TT(K),TT(K-1),GRAD
+C CONVDBG_EXTEND (2026-11-28): widened K=58-66 -> 58-74 and dropped
+C the IT<=6 cap -- the FC/V blowups being chased sit at K=70-71 and
+C hit at it=7-20, outside the old window. Added ADIA/GAMMA/FFC/
+C GAS_OPAC/ROSS so the convection trigger and the cloud opacity can
+C be read off the same line.
+      IF (K.GE.58 .AND. K.LE.74) WRITE(*,97720)
+     &  IT,K,DELP,DELT,PM,TM,PP(K),PP(K-1),TT(K),TT(K-1),GRAD,
+     &  ADIA,GAMMA,FFC(K),gas_opac(K),ROSS(K),GG(K),DD(K),VV(K),YY
 97720 FORMAT('CONVDBG-GRAD it=',I3,' K=',I4,' DELP=',E13.5,
      &  ' DELT=',E13.5,' PM=',E13.5,' TM=',E13.5,' PPK=',E13.5,
-     &  ' PPKm1=',E13.5,' TTK=',E13.5,' TTKm1=',E13.5,' GRAD=',E13.5)
+     &  ' PPKm1=',E13.5,' TTK=',E13.5,' TTKm1=',E13.5,' GRAD=',E13.5,
+     &  ' ADIA=',E13.5,' GAMMA=',E13.5,' FFC=',E13.5,' GASOP=',E13.5,
+     &  ' ROSS=',E13.5,' GG=',E13.5,' DD=',E13.5,' VV=',E13.5,
+     &  ' YY=',E13.5)
 C RE-CHECK CONVECTIVE STABILITY EVERY ITERATION: THE NEWV BOOTSTRAP
 C BELOW ONLY RE-EVALUATES WHETHER A LAYER SHOULD START CONVECTING
 C WHEN VV(K) IS ALREADY EXACTLY ZERO -- ONCE A LAYER HAS EVER
@@ -9976,7 +9990,7 @@ C ******* NEXT STATEMENT FIXES T80G4M0 BUT NOT TESTED FOR ALL MODELS
       DT(K,K-1)=YY*(GRAD*(-1./DELT-1./TM)-.5*ADIAT)
       DP(K)=YY*GRAD*(1./PM-1./DELP)
       DP(K+NTAU-1)=YY*GRAD*(1./PM+1./DELP)
-      IF (K.GE.58 .AND. K.LE.66 .AND. IT.LE.6) WRITE(*,97721)
+      IF (K.GE.58 .AND. K.LE.74) WRITE(*,97721)
      &  IT,K,DD(K),RD(K),DG(K),DT(K,K),DT(K,K-1),DP(K),
      &  DP(K+NTAU-1),VV(K),YY,GG(K)
 97721 FORMAT('CONVDBG-DP it=',I3,' K=',I4,' DD=',E13.5,' RD=',E13.5,
@@ -10036,8 +10050,16 @@ CC    PTPT IS UNITY
 C
 C CONVECTIVE FLUX
       Y=-CP*RO*PALFA*TMEAN/2./PI
+      ytherm_save(K)=Y
 CC    FCFC IS UNITY
       YY=Y*VV(K)*DD(K)
+C TRIGGERDBG (2026-11-28): Y_therm and the raw MLT flux estimate, same
+C K-window as CONVDBG-GRAD, to compare against GG/YY/DD/VV there and
+C see what actually differs between a cloud layer and a clean one at
+C the moment of trigger.
+      IF (K.GE.58 .AND. K.LE.74) WRITE(*,97730) IT,K,Y,YY,VV(K),DD(K)
+97730 FORMAT('TRIGGERDBG-FLUX it=',I3,' K=',I4,' YTHERM=',E13.5,
+     &  ' RAWFLUX=',E13.5,' VV=',E13.5,' DD=',E13.5)
       RFC(K)=-YY-FFC(K)
       FCD(K)=Y*VV(K)
       FCV(K)=Y*DD(K)
@@ -10773,6 +10795,9 @@ C APPLY CORRECTIONS
       TT(I)=TT(I)+T(I)
       VV(I)=MAX(VV(I)+V(I),0.0D+0)
       FFC(I)=FFC(I)+FC(I)
+C FFC_SELFCORRECT: reconcile against the fresh MLT-implied value,
+C using this iteration's just-corrected VV(I). See notes above.
+      FFC(I)=ytherm_save(I)*VV(I)*DD(I)
       PPT(I)=MAX(PPT(I)+PT(I),0.0D+0)
       PPT(I)=MIN(PPT(I),0.5*PP(I))
       PPR(I)=PPR(I)+PR(I)
@@ -11529,6 +11554,8 @@ C STATE VARIABLES
 
 C
 C DIMENSIONS
+C FFC_SELFCORRECT (2026-11-28): see SOLVE for details.
+      real*8 :: ytherm_save(ndp)
       DIMENSION PTAU(NDP),ROSSP(NDP),SUMW(NDP),ROSST(NDP),ROSSPE(NDP)
      *,XL(500),W(500)
      *,XJ1(NDP),XJ2(NDP),XJ3(NDP),XJT1(NDP),XJT2(NDP),XJT3(NDP)
@@ -12211,8 +12238,16 @@ CC    PTPT IS UNITY
 C
 C CONVECTIVE FLUX
       Y=-CP*RO*PALFA*TMEAN/2./PI
+      ytherm_save(K)=Y
 CC    FCFC IS UNITY
       YY=Y*VV(K)*DD(K)
+C TRIGGERDBG (2026-11-28): Y_therm and the raw MLT flux estimate, same
+C K-window as CONVDBG-GRAD, to compare against GG/YY/DD/VV there and
+C see what actually differs between a cloud layer and a clean one at
+C the moment of trigger.
+      IF (K.GE.58 .AND. K.LE.74) WRITE(*,97730) IT,K,Y,YY,VV(K),DD(K)
+97730 FORMAT('TRIGGERDBG-FLUX it=',I3,' K=',I4,' YTHERM=',E13.5,
+     &  ' RAWFLUX=',E13.5,' VV=',E13.5,' DD=',E13.5)
       RFC(K)=-YY-FFC(K)
       FCD(K)=Y*VV(K)
       FCV(K)=Y*DD(K)
@@ -12632,6 +12667,9 @@ C APPLY CORRECTIONS
       TT(I)=TT(I)+T(I)
       VV(I)=MAX(VV(I)+V(I),0.0D+0)
       FFC(I)=FFC(I)+FC(I)
+C FFC_SELFCORRECT: reconcile against the fresh MLT-implied value,
+C using this iteration's just-corrected VV(I). See notes above.
+      FFC(I)=ytherm_save(I)*VV(I)*DD(I)
       PPT(I)=MAX(PPT(I)+PT(I),0.0D+0)
       PPT(I)=MIN(PPT(I),0.5*PP(I))
       PPR(I)=PPR(I)+PR(I)
