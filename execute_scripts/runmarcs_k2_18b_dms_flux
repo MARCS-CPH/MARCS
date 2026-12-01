@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=K2_dms_rate
+#SBATCH --job-name=K2_dms_flux
 #SBATCH --time=07:00:00
 #SBATCH --partition=astro2_short
 #SBATCH --exclusive
@@ -9,31 +9,31 @@
 #SBATCH --cpus-per-task=1
 #SBATCH --mail-type=NONE
 
-# K2-18b z200, DMS comparison, case "dms_rate".
-# DMS comes from reaction 455 (C5H10O2S -> CH3SCH3 + CH2CHCOO + H, 6.246e-07 s-1) in M. Hundrup's network.
+# K2-18b z200, DMS comparison, case "dms_flux".
+# DMS enters as a surface flux into layer 47 (about 0.3 bar). Chemistry: our K2-18b v5 network.
 # Work in progress: this script has not been run as committed.
 #
 # Build once, from the repository root (needs the GGchem and xsec setup in README.md):
 #   cp krome/options.log /tmp/krome_options.log.$USER
-#   (cd krome && yes '' | ./krome -n networks/non_eq/full_network_v6_airsea_updated.dat -project=k2_dms_rate -options=options_photochem)
+#   (cd krome && yes '' | ./krome -n networks/non_eq/full_DMS_network_full_photo_k2v5.dat -project=k2_dms_flux -options=options_photochem)
 #   cp /tmp/krome_options.log.$USER krome/options.log
-#   rm -f marcs.o && make KROME_BUILD=krome/build_k2_dms_rate EXEC=marcs_k2_dms_rate
+#   rm -f marcs.o && make KROME_BUILD=krome/build_k2_dms_flux EXEC=marcs_k2_dms_flux
 # Submit from the repository root:
-#   sbatch developing_models/K2_18b_dms_rate/runmarcs_K2_18b_dms_rate
+#   sbatch execute_scripts/runmarcs_k2_18b_dms_flux
 
 module load astro gdb
 CWD=$(pwd)
 TMPDIR=$(mktemp -p /dev/shm/ -u)
 
-model_dir=$CWD/developing_models/K2_18b_dms_rate
+model_dir=$CWD/developing_models/K2_18b_dms_flux
 in_dir=${model_dir}/input_files/
 out_dir=${model_dir}/output/
-exe=marcs_k2_dms_rate
-krome_build=$CWD/krome/build_k2_dms_rate
+exe=marcs_k2_dms_flux
+krome_build=$CWD/krome/build_k2_dms_flux
 # restart radiation field (22 MB, 74 layers x 7949 bins), kept outside git
 flux_rad=/groups/astro/tbalduin/marcs_restart_files/K2_18b_dms_noneq_flux_rad.dat
 
-for f in $CWD/$exe $krome_build/info.log $flux_rad; do
+for f in $CWD/$exe $CWD/GGchem/src16/ggchem16 $krome_build/info.log $flux_rad; do
   [ -e "$f" ] || { echo "missing: $f (see the build notes at the top of this script)"; exit 1; }
 done
 
@@ -42,7 +42,7 @@ cp "$0" ${out_dir}
 mkdir $TMPDIR
 mkdir $TMPDIR/data/
 
-input_parameters=${model_dir}/marcs_K2_18b_dms_rate.input
+input_parameters=${model_dir}/marcs_K2_18b_dms_flux.input
 input_elabund=$CWD/data/elabund_K2_18b_CNOS_z200.dat
 input_opac=$CWD/data/mol_names_K2_75_DMS.dat
 input_spectrum=$CWD/data/stellar_spectrum_K2_18_7949.dat
@@ -72,8 +72,8 @@ mkdir -p $TMPDIR/krome/MARCS_build
 cp $krome_build/info.log $TMPDIR/krome/MARCS_build/info.log
 cp -r $CWD/GGchem $TMPDIR/
 cp $flux_rad $TMPDIR/noneq_flux_rad.dat
-# no surface flux in this case: drop any stray file picked up from the checkout
-rm -f $TMPDIR/noneq_surface_flux.dat $TMPDIR/surface_flux.dat
+cp ${in_dir}noneq_surface_flux.dat $TMPDIR/
+cp ${in_dir}noneq_surface_flux.dat ${out_dir}
 
 cd $TMPDIR
 cp $input_parameters ${out_dir}
