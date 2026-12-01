@@ -438,15 +438,34 @@ def LEIDEN2KROME(build_folder,reactant,products,nPhotoBins):
 	emax = min(max(energyList), 3e1) #this is the maximum energy limit for creating tables (eV)
 	emin = min(energyList)
 	foutx.write("#interpolated xsecs, "+str(imax)+" points in range ["+str(emin)+","+str(emax)+"] eV\n")
+	ecut = photo_cut_eV(reactant.name, prods)
 	#write data to file using a regular xenergy grid
 	for i in range(imax):
 		xenergy = i*(emax-emin)/(imax-1)+emin
 		xenergy = min(xenergy, emax) #clip floating-point roundoff at i==imax-1 back inside [emin,emax]
 		#if not line-based interpolates with numpy
 		xsec = finterp(xenergy)
+		if xenergy < ecut: xsec = 0.0
 		foutx.write(str(xenergy)+" "+str(xsec)+"\n")
 	foutx.close()
 
+
+###############################
+def photo_cut_eV(reactant,prods):
+	# lowest photon energy [eV] that keeps a cross section, 0 = no cut
+	# table written by python_scripts/photo_thresholds.py
+	table = "data/database/photo_thresholds.dat"
+	key = ",".join(sorted(prods))
+	if os.path.exists(table):
+		for row in open(table):
+			arow = row.split()
+			if len(arow) < 4 or arow[0].startswith("#"): continue
+			if arow[0] == reactant and arow[1] == key:
+				cut_nm = float(arow[3])
+				return 1239.84198/cut_nm if cut_nm > 0 else 0.0
+	print("WARNING: no photodissociation limit for "+reactant+" -> "+key
+		+ " in "+table+", cross section is NOT cut")
+	return 0.0
 
 ###############################
 #convert a SWRI datafile to KROME format in the build folder
@@ -603,6 +622,7 @@ def SWRI2KROME(build_folder,reactant,products, Eth):
 
 	#write the file to the build folder
 	foutx = open(build_folder+"swri_"+reactant.name+"__"+("_".join(prods))+".dat","w")
+	ecut = photo_cut_eV(reactant.name, prods)
 	imax = 5000 #number of interpolated points
 	emax = min(xmax, 3e1) #this is the maximum energy limit for creating tables (eV)
 	emin = xmin
@@ -611,7 +631,7 @@ def SWRI2KROME(build_folder,reactant,products, Eth):
 		xenergy = i*(emax-emin)/(imax-1)+emin
 		#if not line-based interpolates with numpy
 		if len(xDirac) == 0:
-			foutx.write(str(xenergy)+" "+str(fdata(xenergy))+"\n")
+			foutx.write(str(xenergy)+" "+str(fdata(xenergy) if xenergy >= ecut else 0.0)+"\n")
 		else:
 			#if line-based lines are rectangles of average xsec
 			myxd = None
@@ -623,6 +643,7 @@ def SWRI2KROME(build_folder,reactant,products, Eth):
 			#xsec is zero outside the line boundaries
 			xsec = 0e0
 			if myxd is not None: xsec = myxd["xsec"] #otherwise is the averaged xsec
+			if xenergy < ecut: xsec = 0e0
 			foutx.write(str(xenergy)+" "+str(xsec)+"\n")
 
 	foutx.close()

@@ -1,0 +1,93 @@
+# Species table: one row per molecule, shared by network renaming and reverse rates.
+# name | ggchem name (- = none) | exact BURCAT header in burcat_therm.dat (- = no data) | old names | note
+# Use the GGchem name only when GGchem means the same molecule (GGchem C2H4O is oxirane, not CH3CHO).
+C|C|C                 L 7/88||
+C2|C2|C2 singlet        T05/09||
+C2H|C2H|C2H               T 5/10||
+C2H2|C2H2|C2H2 acetylene    g 1/91||
+C2H3|-|C2H3  Vinyl Radi  ATcT/A||
+C2H4|C2H4|C2H4              g 1/00||
+C2H5|-|C2H5 ethyl radic  IU1/07||
+C2H5SH|-|C2H6S  (C2H5SH)   T11/08||
+C2H6|-|C2H6              g 8/88||
+C4H10S|-|-||two isomers in BURCAT, network molecule unclear
+C4H10S2|-|-||not in BURCAT
+C4H2|-|C4H2 1,3-Butadiyn T 2/16||
+C5H10O2S|-|-||DMSP stand-in, not in BURCAT
+CH|CH|CH                IU3/03||
+CH2|CH2|CH2 TRIPLET       IU3/03||
+CH2CHCOO|-|-||not in BURCAT
+CH2OH|-|CH2OH RADICAL     IU2/03||
+CH2OO|-|CH2OO Dioxy Me    T11/14||
+CH2OOH|-|CH2OOH Hydroperox T10/20||
+CH2_SING|-|CH2 SINGLET       IU3/03||
+CH2_TRIP|-|CH2 TRIPLET       IU3/03||
+CH3|CH3|CH3               IU0702||
+CH3CHO|-|CH3CHO Acetaldehy L 8/88||
+CH3O|-|CH3O  METHOXY RAD IU1/03||
+CH3O2|-|CH3O2 Methyl Per  T04/10||
+CH3OH|-|CH3OH Metanol     T06/02||
+CH3S|-|CH3S Radical      T11/08||
+CH3SCH2|-|-||only CH3CH2S in BURCAT (other isomer)
+CH3SCH3|-|C2H6S (CH3SCH3)   T12/08||
+CH3SH|-|CH3SH methyl mer  T12/08||
+CH3SO|-|-||only HOCH2S in BURCAT (other isomer)
+CH3SOCH3|-|-|C2H6SO|DMSO: only CH3CHOHSH in BURCAT (other isomer)
+CH3SOHCH3|-|-||not in BURCAT
+CH4|CH4|CH4    RRHO       g 8/99||
+CH4O2|-|CH4O2  CH3OOH     A 7/05||
+CN|CN|CN                IU8/03||
+CO|CO|CO                RUS 79||
+CO2|CO2|CO2               L 7/88||
+COS|COS|COS               g 5/01|OCS|
+CS|CS|CS                g11/01||
+CS2|CS2|CS2               g 6/95||
+H|H|H                 L 6/94||
+H2|H2|H2  REF ELEMENT   T 2/17||
+H2CO|H2CO|HCHO Formaldehyde T 5/11|HCHO,CH2O|
+H2CS|-|CH2=S             T11/08|CH2S|
+H2O|H2O|H2O               L 5/89||
+H2O2|-|H2O2              T 8/03||
+H2S|H2S|H2S               g 4/01||
+H2SO4|H2SO4|H2SO4             T 8/03||
+HC3N|-|C3HN Cyano-Acety  A 2/05||
+HCN|HCN|HCN               ATcT/A||
+HCO|HCO|CHO               T 5/03|CHO|
+HNC|-|HNC               ATcT/A||
+HNCO|HNCO|HNCO Isocyanic AciA 5/05||
+HNO2|HNO2|HONO trans        T 2/14||
+HNO3|HNO3|HNO3              T 8/03||
+HNO4|-|HNO4 HOONO2 Perox T 2/16||
+HO2|HO2|HO2               T 1/09||
+HS|HS|SH                IU2/03|SH|
+HSO|-|HSO  HS=O         T04/07||
+HSO3|-|HSO3  HO-SO2      T10/10||
+M|-|-||third body, cancels
+N|N|N                 L 6/88||
+N2|N2|N2 REF ELEMENT    G 8/02||
+N2H3|-|N2H3   Rad.       T 7/11||
+N2H4|N2H4|N2H4 HYDRAZINE    L 5/90||
+N2O|N2O|N2O               L 7/88||
+N2O5|N2O5|N2O5              ATcT A||
+NCO|NCO|CNO  (NCO)        A 5/05||
+NH|NH|NH                ATcT/A||
+NH2|NH2|NH2  AMIDOGEN RAD IU3/03||
+NH3|NH3|NH3  RRHO         A12/04||
+NO|NO|NO                RUS 89||
+NO2|NO2|NO2               L 7/88||
+NO3|NO3|NO3               ATcT/A||
+O|O|O                 L 1/90||
+O2|O2|O2 REF ELEMENT    RUS 89||
+O3|O3|O3                L 5/90||
+OH|OH|OH HYDROXYL RADI  IU3/03||
+O_1D|-|O singlet (excite)ATcT A||
+PH2|PH2|PH2               A 5/05||
+PH3|PH3|PH3 RRHO          A 6/05||
+S|S|S                 J 9/82||
+S2|S2|S2                tpis89||
+S4|S4|S4                tpis89||
+SO|SO|SO                tpis89||
+SO2|SO2|SO2               tpis89||
+SO2_SING|-|-||excited state, BURCAT has ground SO2 only
+SO2_TRIP|-|-||excited state, BURCAT has ground SO2 only
+SO3|SO3|SO3               tpis89||

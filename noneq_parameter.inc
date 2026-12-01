@@ -16,6 +16,18 @@
       parameter (noneq_conv_floor_frac = 1.0d-15)
       parameter (noneq_conv_skip_frac = 1.0d-20)
 
+* .true.: species that can only be made, or only destroyed, are left
+* out of the convergence test (they are still solved as usual).
+      logical noneq_conv_skip_deadend
+      parameter (noneq_conv_skip_deadend = .true.)
+
+* End-of-solve pressure closure. Gas the network does not track (He, NH3)
+* is the GGchem total minus the tracked share, per layer.
+* 1: untracked keeps its partial pressure, tracked fill the rest.
+* 2: tracked AND untracked scaled by one factor (the parcel expands).
+      integer noneq_closure
+      parameter (noneq_closure = 1)
+
 * Time grid: chunk ends are tMAX/2**(max_chunks-1), doubling up to tMAX.
       integer noneq_max_chunks
       parameter (noneq_max_chunks = 25)

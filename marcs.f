@@ -14745,6 +14745,7 @@ C INITAB per layer: an entry holds from its start layer to the next
                                      ! (mixing_on, /noneq/ common) instead
                                      ! of a hardcoded compile-time switch.
       real*8 :: pin_sum_chk       ! sum of INITAB mixing ratios
+      integer :: ncount           ! number of fixed (floor -1) cells
       logical :: mix_freeze_top = .False. ! True: layer 1 takes no part in
                                      ! mixing (interface 1-2 closed)
       integer :: k_top,k_bot      ! first/last row of the mixing solve
@@ -14762,10 +14763,24 @@ C surface flux file: species, flux, vdep, layer (noneq_surface_flux.dat)
       character(len=200) :: sf_line
       character(len=32) :: sf_file
       character(len=32) :: sf_name
+C ESCAPE section: species lost through the top by molecular diffusion
+C (Banks & Kockarts 1973, Eq. 15.29); velocity computed below
+      logical :: esc_req(nsp), esc_seen
+      real*8 :: esc_vel(nsp), esc_chk(nsp)
+      integer :: esc_sec, esc_c
+      character(len=9) :: esc_hdr
+      real*8 :: esc_mubar, esc_mui, esc_b, esc_d, esc_tk, esc_nt
+      real*8 :: grav
+      integer :: konsg
+      common /cg/ grav,konsg
+      real*8, parameter :: esc_amu = 1.66054d-24, esc_kb = 1.380649d-16
 C INITAB 4th column: floor fraction 0..1 of the listed mixing ratio
       real*8, save :: init_hold(nsp) = 0.0d0
       real*8 :: hold_read
       real*8 :: n_floor_req(ntau,nsp)
+C untracked gas [cm-3], its mass [g cm-3] and the factor it is given back
+      real*8 :: n_untr(ntau), rho_untr(ntau), u_scale(ntau)
+      real*8 :: x_trk, n_trk, rho_trk
       real*8 :: t_reached, mixscale_eff
       real*8, allocatable :: actinic_flux(:,:)
       real*8 :: mix_conductance(0:ntau)
@@ -14988,7 +15003,9 @@ C         top; empty or <=1 = whole column. An entry holds down to the next.
           hold_read = 0.0d0
           read(abund_line,*,iostat=ios_pin) spec_read, abun_read,
      >      pin_read, hold_read
-          if (hold_read.lt.0.0d0 .or. hold_read.gt.1.0d0) then
+C floor column -1: the species is FIXED at the listed value (no change)
+          if (hold_read.ne.-1.0d0 .and.
+     >        (hold_read.lt.0.0d0 .or. hold_read.gt.1.0d0)) then
             write(*,*) 'WARNING: INITAB floor fraction not in 0..1: '
      >        ,trim(spec_read),hold_read
             hold_read = max(0.0d0,min(1.0d0,hold_read))
@@ -15115,6 +15132,8 @@ C log the applied layer profile of every pinned species
                 num_den(k,i) = init_vmr(k,i) * (ptot(k)*Pcon(k))
                 if (init_hold_k(k,i).gt.0.0d0) n_floor_req(k,i) =
      >            init_hold_k(k,i)*num_den(k,i)
+C negative n_floor_req marks a fixed cell for the solver
+                if (init_hold_k(k,i).lt.0.0d0) n_floor_req(k,i) = -1.0d0
               endif
             enddo
           endif
@@ -15168,6 +15187,10 @@ C SURFACE FLUX: noneq_surface_flux.dat = species, flux, vdep, layer
       sf_flux(:) = 0.0d0
       sf_vdep(:) = 0.0d0
       sf_layer_sp(:) = 0
+      esc_req(:) = .False.
+      esc_vel(:) = 0.0d0
+      esc_sec = 1
+      esc_seen = .False.
       sf_file = 'noneq_surface_flux.dat'
       inquire(file=sf_file,exist=sf_exist)
       if (.not.sf_exist) then
@@ -15181,7 +15204,35 @@ C SURFACE FLUX: noneq_surface_flux.dat = species, flux, vdep, layer
           if (ios_sf.ne.0) exit
           sf_line = adjustl(sf_line)
           if (len_trim(sf_line).eq.0) cycle
-          if (sf_line(1:1).eq.'#') cycle
+          if (sf_line(1:1).eq.'#') then
+C section headers: #ESCAPE (names only), #SURFACE (flux, vdep, layer)
+            esc_hdr = sf_line(2:10)
+            do esc_c=1,9
+              if (esc_hdr(esc_c:esc_c).ge.'a' .and.
+     >            esc_hdr(esc_c:esc_c).le.'z') esc_hdr(esc_c:esc_c) =
+     >          achar(iachar(esc_hdr(esc_c:esc_c))-32)
+            enddo
+            if (esc_hdr(1:6).eq.'ESCAPE') then
+              esc_sec = 2
+              esc_seen = .True.
+            endif
+            if (esc_hdr(1:7).eq.'SURFACE') esc_sec = 1
+            cycle
+          endif
+          if (esc_sec.eq.2) then
+            read(sf_line,*,iostat=ios_sf) sf_name
+            sf_n = 0
+            do sf_i=1,nsp
+              if (trim(chem_spec(sf_i)).eq.trim(sf_name)) sf_n = sf_i
+            enddo
+            if (sf_n.eq.0 .or. sf_n.eq.idx_M) then
+              write(*,*) 'ESCAPE: skipped (not in network): ',
+     >          trim(sf_name)
+            else
+              esc_req(sf_n) = .True.
+            endif
+            cycle
+          endif
           sf_f = -1.0d99
           sf_v = 0.0d0
           sf_l = 0
@@ -15205,8 +15256,37 @@ C SURFACE FLUX: noneq_surface_flux.dat = species, flux, vdep, layer
         enddo
         close(8805)
       endif
+      if (esc_seen .and. .not.any(esc_req)) write(*,*)
+     >  'ESCAPE: section is empty, skipped'
+      if (any(esc_req)) then
+C v = D (m_a - m_i) g / (kT), D = b/n_tot, b = 1.52e18 sqrt(1/mu_i+1/mu_a) sqrt(T)
+        mass(:) = krome_get_mass()
+        esc_nt = 0.0d0
+        esc_mubar = 0.0d0
+        do sf_i=1,nsp
+          if (sf_i.eq.idx_M) cycle
+          esc_nt = esc_nt + num_den(1,sf_i)
+          esc_mubar = esc_mubar + num_den(1,sf_i)*mass(sf_i)
+        enddo
+        esc_mubar = esc_mubar/esc_nt/esc_amu
+        esc_tk = T(1)
+        do sf_i=1,nsp
+          if (.not.esc_req(sf_i)) cycle
+          esc_mui = mass(sf_i)/esc_amu
+          esc_b = 1.52d18*sqrt(1.0d0/esc_mui+1.0d0/esc_mubar)
+     >      *sqrt(esc_tk)
+          esc_d = esc_b/n_total(1)
+          esc_vel(sf_i) = max(0.0d0, esc_d*(esc_mubar-esc_mui)*esc_amu
+     >      *grav/(esc_kb*esc_tk))
+          write(*,'(A,A,A,F7.2,A,F7.2,A,F8.1,A,ES10.3,A,ES10.3)')
+     >      'ESCAPE ',trim(chem_spec(sf_i)),' mu=',esc_mui,
+     >      ' mu_atm=',esc_mubar,' T_top=',esc_tk,' D[cm2/s]=',esc_d,
+     >      ' v[cm/s]=',esc_vel(sf_i)
+        enddo
+      endif
+      esc_chk(:) = sf_vdep(:) + esc_vel(:)
       call noneq_check_sources_sinks(nsp, idx_M, chem_spec, sf_flux,
-     >    sf_vdep, init_hold)
+     >    esc_chk, init_hold)
       allocate(actinic_flux(ntau,nwreal))
       if (noneq_photo_on.eq.1) then
         do k=1,ntau
@@ -15217,13 +15297,47 @@ C SURFACE FLUX: noneq_surface_flux.dat = species, flux, vdep, layer
       endif
       mixscale_eff = 1.0d0
       if (.not.mixing_enabled) mixscale_eff = 0.0d0
+C untracked = total minus tracked part of the fresh GGchem result
+      mass(:) = krome_get_mass()
+      do k=1,ntau
+        n_trk = 0.0d0
+        rho_trk = 0.0d0
+        do i=1,atom_counter
+          x_trk = ppallat(k,index_at(i,1))*Pcon(k)
+          n_trk = n_trk + x_trk
+          rho_trk = rho_trk + x_trk*mass(index_at(i,2))
+        enddo
+        do i=1,mol_counter
+          x_trk = ppallmol(k,index_mol(i,1))*Pcon(k)
+          n_trk = n_trk + x_trk
+          rho_trk = rho_trk + x_trk*mass(index_mol(i,2))
+        enddo
+        n_untr(k) = max(ptot(k)*Pcon(k) - n_trk, 0.0d0)
+C mu_metpe still holds the GGchem mean mass over all gas here
+        rho_untr(k) = max(mu_metpe(k)*ptot(k)*Pcon(k) - rho_trk, 0.0d0)
+      enddo
       call noneq_dlsode_solve(ntau, num_den, T, n_total(1),
      >    layer_column(1), mix_conductance, idx_M, actinic_flux,
      >    nwreal,
      >    noneq_photo_on, noneq_photo_scale, conv_crit, conv_rate,
      >    noneq_tmax, dt_start, dt_max, sf_flux, sf_vdep,
-     >    sf_layer_sp, mixscale_eff, n_floor_req, it, t_reached)
+     >    sf_layer_sp, esc_vel, mixscale_eff, n_floor_req, it,
+     >    t_reached, n_untr, u_scale)
       deallocate(actinic_flux)
+C report how closely the fixed cells kept their listed value
+      ncount = 0
+      pin_sum_chk = 0.0d0
+      do i=1,nsp
+        do k=1,ntau
+          if (n_floor_req(k,i).lt.0.0d0) then
+            ncount = ncount + 1
+            pin_sum_chk = max(pin_sum_chk, abs(num_den(k,i)
+     >        /(init_vmr(k,i)*(ptot(k)*Pcon(k))) - 1.0d0))
+          endif
+        enddo
+      enddo
+      if (ncount.gt.0) write(*,'(A,I4,A,I6,A,ES9.2)') 'FIXED it=',it,
+     >  ' cells=',ncount,' max rel deviation=',pin_sum_chk
 C Non-eq mean mass/particle for METPE=2 (mu_metpe, common /cmuk/):
 C overwrite OSTABLOOK's GGchem-equilibrium default with the true, fully-settled value. M is excluded.
       if (noneq_on.eq.1) then
@@ -15235,7 +15349,10 @@ C overwrite OSTABLOOK's GGchem-equilibrium default with the true, fully-settled 
             n_tot_ne = n_tot_ne - num_den(k,idx_M)
             mass_tot_ne = mass_tot_ne - num_den(k,idx_M)*mass(idx_M)
           endif
-          if (n_tot_ne.gt.0.0) mu_metpe(k) = mass_tot_ne/n_tot_ne
+C the untracked gas (He, NH3) is part of the mean particle mass
+          if (n_tot_ne.gt.0.0) mu_metpe(k) =
+     >      (mass_tot_ne + u_scale(k)*rho_untr(k))
+     >      /(n_tot_ne + u_scale(k)*n_untr(k))
         enddo
       endif
       if (noneq_debug.eq.1) then
@@ -15269,6 +15386,9 @@ C across all layers (unit 4141 opened once in first_call, see above).
 C Returning the krome values to MARCS
       if (noneq_return == 1) then
         do k=1,ntau
+C start from GGchem for all gas; u_scale is 1 unless noneq_closure=2
+          num_den_at(k,:) = ppallat(k,:)*Pcon(k)*u_scale(k)
+          num_den_mol(k,:) = ppallmol(k,:)*Pcon(k)*u_scale(k)
           do i=1,atom_counter
            num_den_at(k,index_at(i,1)) = num_den(k,index_at(i,2))
           enddo
@@ -15317,7 +15437,11 @@ C mixing: dn_k/dt = mix_below n_k+1 + mix_above n_k-1 - mix_loss n_k
       real*8, allocatable :: photo_rates(:,:)
 C surface source [cm-3 s-1] and sink [s-1] in layer surf_layer(i)
       real*8, allocatable :: surf_source(:), surf_sink(:)
+C top-layer loss [s-1] of the ESCAPE species (molecular diffusion)
+      real*8, allocatable :: esc_sink(:)
       integer, allocatable :: surf_layer(:)
+C conv_skip(i): species i is not part of the convergence test
+      logical, allocatable :: conv_skip(:)
 C n_floor(k,i) [cm-3]: n is pushed back up when below it (0 = none)
       real*8, allocatable :: n_floor(:,:)
       integer :: n_rhs_calls = 0, n_jac_calls = 0
@@ -15329,6 +15453,7 @@ C Source/sink audit of network, surface fluxes and floors (warns only).
 C A species with a source but no sink grows linearly.
       use krome_commons, only: nrea, nmols, arr_r1, arr_r2, arr_r3,
      >  arr_p1, arr_p2, arr_p3
+      use noneq_dlsode_mod, only: conv_skip, noneq_conv_skip_deadend
       implicit none
       integer nsp_in, idx_M
       character(len=12) names(nsp_in)
@@ -15342,6 +15467,8 @@ C A species with a source but no sink grows linearly.
       n = min(nsp_in, nmols)
       nsrc = 0
       nsnk = 0
+      allocate(conv_skip(nmols))
+      conv_skip(:) = .False.
       do i = 1, nrea
         ir = (/arr_r1(i), arr_r2(i), arr_r3(i)/)
         ip = (/arr_p1(i), arr_p2(i), arr_p3(i)/)
@@ -15365,6 +15492,11 @@ C A species with a source but no sink grows linearly.
 C a floor only adds particles: it is a source, never a sink
         has_src = nsrc(i).gt.0 .or. sfl(i).gt.0.0d0 .or. held
         has_snk = nsnk(i).gt.0 .or. svd(i).gt.0.0d0
+        if (noneq_conv_skip_deadend .and. (has_src.neqv.has_snk)) then
+          conv_skip(i) = .True.
+          write(*,'(A,A12)') 'SRCSINK not in convergence test: ',
+     >      names(i)
+        endif
         if (has_src .and. .not.has_snk) then
           nwarn = nwarn + 1
           write(*,'(A,A12,A,I3,A,ES9.2,A)')
@@ -15394,20 +15526,28 @@ C a floor only adds particles: it is a source, never a sink
       subroutine noneq_dlsode_solve(ntau, num_den, T, mdens, wt, cf,
      >  idx_M_in, flux_rev, nwr, photo_on, photo_scale, conv_crit,
      >  conv_rate, t_end, h_first, h_max, sf_flux, sf_vdep, sf_layer,
-     >  mixscale, n_floor_in, it_out, t_reached)
+     >  esc_vel_in, mixscale, n_floor_in, it_out, t_reached,
+     >  n_untr, u_scale)
 C Chemistry + eddy mixing of the whole column as ONE stiff ODE system
 C (DLSODE, banded analytic Jacobian). State y((k-1)*ns+i), k=1 = top.
 C Chunks end at t_end/2**(max_chunks-1), doubling; after each chunk the
 C state is compared with the one at half that time (convergence test).
-C Negatives are clipped and the non-M species rescaled to n_tot once.
+C At the end negatives are clipped and the gas is closed to n_tot
+C according to noneq_closure (see noneq_parameter.inc).
       use krome_user
       use krome_commons, only: nmols, nspec, photoBinRates
       use noneq_dlsode_mod
       implicit none
       integer ntau, idx_M_in, nwr, photo_on, it_out
       real*8 mixscale, sf_flux(nmols), sf_vdep(nmols), dzb
+      real*8 esc_vel_in(nmols)
       integer sf_layer(nmols)
       real*8 n_floor_in(ntau,nmols)
+      real*8 n_untr(ntau), u_scale(ntau)
+C gas count over M at start and end of the solve, before any closure
+      real*8 e_start(ntau), e_end, n_fix, d_max, d_end
+      integer k_max
+      logical, save :: closure_header = .True.
       real*8 num_den(ntau,nmols), T(ntau), mdens(ntau), wt(ntau)
       real*8 cf(0:ntau), flux_rev(ntau,nwr), photo_scale
       real*8 conv_crit, conv_rate, t_end, h_first, h_max, t_reached
@@ -15470,6 +15610,16 @@ C surface source flux/dz [cm-3 s-1], sink vdep/dz [s-1], per species
      >      surf_source(i)
         endif
       enddo
+      allocate(esc_sink(nmols))
+      esc_sink(:) = 0.0d0
+      do i = 1, nmols
+        if (esc_vel_in(i).gt.0.0d0) then
+          dzb = wt(1)/mdens(1)
+          esc_sink(i) = esc_vel_in(i)/dzb
+          write(*,'(A,A,A,ES10.3,A,ES10.3)') 'ESCAPE LOSS ',
+     >      trim(nm(i)),' rate[s-1]=',esc_sink(i),' dz_top[cm]=',dzb
+        endif
+      enddo
       neq = ntau*nmols
       ml = nmols
       mu = nmols
@@ -15486,6 +15636,11 @@ C surface source flux/dz [cm-3 s-1], sink vdep/dz [s-1], per species
       atolv(:) = noneq_atol
       itol = 2
       itask = 1
+      do k = 1, ntau
+        msum = sum(num_den(k,:))
+        if (idx_M.gt.0) msum = msum - num_den(k,idx_M)
+        e_start(k) = (n_untr(k) + msum)/mdens(k)
+      enddo
       istate = 1
       iopt = 1
       rwork(1:22) = 0.0d0
@@ -15540,6 +15695,7 @@ C convergence test: change vs the state at half the time
           do k = 1, ntau
             do i = 1, nmols
               if (i.eq.idx_M) cycle
+              if (conv_skip(i)) cycle
               i0 = (k-1)*nmols + i
               if (state(i0).lt.noneq_conv_skip_frac*mdens(k)) cycle
               rel = abs(state(i0)-state_prev_chunk(i0))/max(state(i0),
@@ -15604,6 +15760,16 @@ C convergence test: change vs the state at half the time
       t_reached = tt
 C write back: clip negatives, closure
       clipped_total = 0.0d0
+      d_max = 0.0d0
+      d_end = 1.0d0
+      k_max = 1
+      open(unit=7788, file='noneq_expansion.dat', position='append')
+      if (closure_header) then
+        write(7788,'(A)') '# it layer T[K] x_untracked E_start E_end'
+     >    //' factor_tracked factor_untracked  (E = gas count / M '
+     >    //'before closure)'
+        closure_header = .False.
+      endif
       do k = 1, ntau
         do i = 1, nmols
           i0 = (k-1)*nmols + i
@@ -15611,20 +15777,52 @@ C write back: clip negatives, closure
      >      clipped_total = clipped_total - state(i0)
           num_den(k,i) = max(state(i0), 1.0d-100)
         enddo
-        msum = sum(num_den(k,:))
-        if (idx_M.gt.0) msum = msum - num_den(k,idx_M)
-        fac = mdens(k)/msum
+C closure rescales only the free species; fixed cells keep their value
+        msum = 0.0d0
+        n_fix = 0.0d0
         do i = 1, nmols
-          if (i.ne.idx_M) num_den(k,i) = num_den(k,i)*fac
+          if (i.eq.idx_M) cycle
+          if (n_floor(k,i).lt.0.0d0) then
+            n_fix = n_fix + num_den(k,i)
+          else
+            msum = msum + num_den(k,i)
+          endif
         enddo
+        e_end = (n_untr(k) + n_fix + msum)/mdens(k)
+        if (noneq_closure.eq.2) then
+          fac = (mdens(k) - n_fix)/(msum + n_untr(k))
+          u_scale(k) = fac
+        else
+          fac = (mdens(k) - n_fix - n_untr(k))/msum
+          u_scale(k) = 1.0d0
+        endif
+        if (fac.le.0.0d0) then
+          write(*,*) 'ERROR: closure factor <= 0 in layer ',k,fac
+          stop
+        endif
+        do i = 1, nmols
+          if (i.ne.idx_M .and. n_floor(k,i).ge.0.0d0)
+     >      num_den(k,i) = num_den(k,i)*fac
+        enddo
+        write(7788,'(I4,I4,F9.2,5ES16.8)') it_out, k, T(k),
+     >    n_untr(k)/mdens(k), e_start(k), e_end, fac, u_scale(k)
+        if (abs(e_end-e_start(k)).ge.d_max) then
+          d_max = abs(e_end-e_start(k))
+          d_end = e_end
+          k_max = k
+        endif
       enddo
+      close(7788)
+      write(*,'(A,I3,A,I2,A,ES10.3,A,I3,A,F9.6,A,F9.6)') 'CLOSURE it=',
+     >  it_out,' mode=',noneq_closure,' max|E_end-E_start|=',d_max,
+     >  ' layer',k_max,' E_start=',e_start(k_max),' E_end=',d_end
       write(*,'(A,I3,A,L2,A,ES9.2,A,I7,A,I7,A,I6,A,ES9.2,A,F8.1)')
      >  'NONEQ_DONE it=',it_out,' converged=',converged,' t=',tt,
      >  ' nst=',iwork(11),' nfe=',iwork(12),' nje=',iwork(13),
      >  ' clipped_sum=',clipped_total,' wall[s]=',dble(c1-c0)/dble(cr)
       deallocate(state, state_prev_chunk, rwork, atolv, iwork)
       deallocate(temp, mix_below, mix_above, mix_loss, photo_rates,
-     >  surf_source, surf_sink, surf_layer, n_floor)
+     >  surf_source, surf_sink, surf_layer, n_floor, esc_sink)
       return
       end
 
@@ -15678,6 +15876,16 @@ C smooth ramp: 0 above floor+band, linear below floor-band
         i0 = (surf_layer(i)-1)*n_species
         ydot(i0+i) = ydot(i0+i) + surf_source(i) - surf_sink(i)*y(i0+i)
       enddo
+      do i = 1, n_species
+        if (i.eq.idx_M .or. esc_sink(i).eq.0.0d0) cycle
+        ydot(i) = ydot(i) - esc_sink(i)*y(i)
+      enddo
+C fixed cells last, so no chemistry, mixing or flux term can move them
+      do k = 1, n_layers
+        do i = 1, n_species
+          if (n_floor(k,i).lt.0.0d0) ydot((k-1)*n_species+i) = 0.0d0
+        enddo
+      enddo
       return
       end
 
@@ -15718,6 +15926,7 @@ C fex first: the analytic Jacobian reads last_coe of the LAST call
           if (k.lt.n_layers) pd(1,c+n_species) = mix_below(k)
           if (k.gt.1) pd(n_species+mu+1,c-n_species) = mix_above(k)
           if (surf_layer(i).eq.k) pd(mu+1,c) = pd(mu+1,c) - surf_sink(i)
+          if (k.eq.1) pd(mu+1,c) = pd(mu+1,c) - esc_sink(i)
           if (n_floor(k,i).gt.0.0d0) then
             band = noneq_floor_band*n_floor(k,i)
             deficit = n_floor(k,i) - y(c)
@@ -15729,6 +15938,16 @@ C fex first: the analytic Jacobian reads last_coe of the LAST call
             endif
             pd(mu+1,c) = pd(mu+1,c) - slope/noneq_floor_tau
           endif
+        enddo
+      enddo
+C a fixed cell has dn/dt = 0, so its whole Jacobian row is zero
+      do k = 1, n_layers
+        do i = 1, n_species
+          if (n_floor(k,i).ge.0.0d0) cycle
+          j = (k-1)*n_species + i
+          do c = max(1,j-ml), min(neq,j+mu)
+            pd(j-c+mu+1,c) = 0.0d0
+          enddo
         enddo
       enddo
       return

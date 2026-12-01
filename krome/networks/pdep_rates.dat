@@ -1,0 +1,19 @@
+# Pressure-dependent rates used in the networks (sources approved 2026-11-30). Details: pressure_dependent_rates.md
+# reaction | form | k0 [cm6/s, or cm3/s for breakdown] | kinf [cm3/s, or 1/s] | Fc | source
+# forms: jpl (broadening 0.6, JPL 25-1 eq. 2.3) ; iupac (own Fc, N=0.75-1.27 log10 Fc) ; low (low-pressure only, M on the line) ; effective (rate used as written)
+H + O2 -> HO2          | jpl   | 5.3d-32*(298./Tgas)**1.8     | 9.5d-11*(298./Tgas)**(-0.4) | 0.6 | JPL 25-1 B1
+NO + O -> NO2          | jpl   | 9.1d-32*(298./Tgas)**1.5     | 3.0d-11                     | 0.6 | JPL 25-1 C1
+NO + OH -> HNO2        | jpl   | 7.1d-31*(298./Tgas)**2.6     | 3.6d-11*(298./Tgas)**0.1    | 0.6 | JPL 25-1 C2
+NO2 + OH -> HNO3       | jpl   | 1.8d-30*(298./Tgas)**3.0     | 2.8d-11                     | 0.6 | JPL 25-1 C3 (HONO2 channel)
+OH + OH -> H2O2        | jpl   | 6.9d-31*(298./Tgas)**1.0     | 2.6d-11                     | 0.6 | JPL 25-1 B2
+CH3 + O2 -> CH3O2      | jpl   | 4.1d-31*(298./Tgas)**3.6     | 1.2d-12*(298./Tgas)**(-1.1) | 0.6 | JPL 25-1 D1
+SO2 + OH -> HSO3       | jpl   | 2.9d-31*(298./Tgas)**4.1     | 1.7d-12*(298./Tgas)**(-0.2) | 0.6 | JPL 25-1 I4
+SO2 + O -> SO3         | jpl   | 1.8d-33*(298./Tgas)**(-2.0)  | 4.1d-14*(298./Tgas)**(-1.8) | 0.6 | JPL 25-1 I3
+O + O2 -> O3           | low   | 6.1d-34*(298./Tgas)**2.4     | -                           | -   | JPL 25-1 A1
+N2 + O_1D -> N2O       | low   | 2.8d-36*(298./Tgas)**0.9     | -                           | -   | JPL 25-1 A2
+NO2 + O -> NO3         | iupac | 1.3d-31*(Tgas/300.)**(-1.5)  | 2.3d-11*(Tgas/300.)**0.24   | 0.6 | IUPAC I-33
+HO2 + NO2 -> HNO4      | iupac | 1.8d-31*(Tgas/300.)**(-3.2)  | 4.7d-12                     | 0.6 | IUPAC I-46
+HNO4 -> HO2 + NO2      | iupac | 4.1d-5*exp(-10650./Tgas)     | 4.8d15*exp(-11170./Tgas)    | 0.6 | IUPAC I-47 (measured breakdown)
+NO2 + NO3 -> N2O5      | iupac | 3.6d-30*(Tgas/300.)**(-4.1)  | 1.9d-12*(Tgas/300.)**0.2    | 0.35 | IUPAC I-61
+N2O5 -> NO2 + NO3      | iupac | 1.3d-3*(Tgas/300.)**(-3.5)*exp(-11000./Tgas) | 9.7d14*(Tgas/300.)**0.1*exp(-11080./Tgas) | 0.35 | IUPAC I-62 (measured breakdown)
+CH3SCH3 + OH -> CH3SOHCH3 | effective | 1.0d-39*n(idx_O2)*exp(5820./Tgas)/(1.+5.0d-30*n(idx_O2)*exp(6280./Tgas)) | - | - | IUPAC I-94 addition channel, needs O2
