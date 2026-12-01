@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=K2_18bFrozencloud
+#SBATCH --job-name=K2_18bCloudfree
 #SBATCH --time=1:30:00
 #SBATCH --partition=astro2_short
 #SBATCH --nodes=1
@@ -13,24 +13,31 @@ module load astro gdb python/mamba/2023
 CWD=$(pwd)
 TMPDIR=$(mktemp -p /dev/shm/ -u)
 
-# Converged frozen-cloud K2-18b model (2026-11-30): VIRGA=1, CNDNSA=1,
-# CLOUDS=1, LATENT=0, NOCONV=99 (convection off). Relies on
-# marcs_clouds_clean.f's virga_freeze_location=.true. default -- VIRGA
-# computes the cloud once at it=1, full physical magnitude, never
-# relocated. This is the combination that converges cleanly where the
-# same deck with a dynamically-relocating cloud catastrophically blows
-# up (job 1005720); see marcs_full_numerics_doc.md section 6bis and
-# VIRGA_CLOUD_SESSION_INVENTORY_20261130.md. Converges in 23/30
-# iterations (job 1014348, final T-corr 0.1K).
+# No-cloud K2-18b baseline (2026-11-27/30): VIRGA=0, CNDNSA=0, CLOUDS=0,
+# LATENT=0, NOCONV=16 (convection on). The comparison reference used
+# throughout the VIRGA cloud-coupling debugging session -- see
+# VIRGA_CLOUD_SESSION_INVENTORY_20261130.md. Converges in 4 iterations
+# (job 899814). This deck never exercises any cloud code path, so
+# marcs_clouds_debug would behave identically, but marcs_clouds_clean
+# is the production file.
 #
-# Build marcs_clouds_clean.f into ./marcs first:
-#   marcsh build --src marcs_clouds_clean.f --exe marcs
-# Do NOT substitute marcs_clouds_debug.f here without first flipping
-# its virga_freeze_location to .true. and rebuilding -- debug.f's
-# default is .false. (dynamic/relocating cloud), which will reproduce
-# the catastrophic blowup, not this converged result.
-in_dir=./benchmark_models/k2_18b_virga_frozencloud/
-out_dir=./benchmark_models/k2_18b_virga_frozencloud/output/
+# Requires a pre-built ./marcs (login node only -- ifort's -xHost bakes
+# in the compiling machine's CPU, and compute nodes are heterogeneous;
+# building this inside the batch job caused genuine non-convergence).
+# One-time setup, from the login node:
+#   module load astro gdb
+#   /groups/astro/tbalduin/marcs_harness/marcsh build --src marcs_clouds_clean.f --exe marcs
+cd $CWD
+if [ ! -x ./marcs ]; then
+  echo "ERROR: ./marcs not found. Build it once from the login node" >&2
+  echo "(not inside this batch job) with:" >&2
+  echo "  module load astro gdb" >&2
+  echo "  /groups/astro/tbalduin/marcs_harness/marcsh build --src marcs_clouds_clean.f --exe marcs" >&2
+  exit 1
+fi
+
+in_dir=$CWD/benchmark_models/k2_18b_virga/
+out_dir=./benchmark_models/k2_18b_virga_cloudfree/output/
 
 in_filename=${in_dir}marcs_output
 out_filename=${out_dir}marcs_output
@@ -42,7 +49,7 @@ cp "$0" $CWD/${out_dir}
 mkdir $TMPDIR
 mkdir $TMPDIR/data/
 
-input_parameters=${in_dir}marcs_k2_18b_virga_frozencloud.input
+input_parameters=$CWD/benchmark_models/k2_18b_virga_cloudfree/marcs_k2_18b_virga_cloudfree.input
 input_elabund=$CWD${data_folder}elabund_K2_18b.dat
 input_opac=$CWD${data_folder}mol_names_72_O2O3_2026_combined.dat
 input_spectrum=$CWD${data_folder}stellar_spectrum_K2_18_7949.dat
@@ -69,12 +76,6 @@ cp *.inc $TMPDIR/
 cp *.dat $TMPDIR/
 cp marcs $TMPDIR/marcs
 
-# VIRGA=1 staging
-cp $CWD/virga/virga_condensates.dat $TMPDIR/
-cp $CWD/virga/virga_condensate_stoich.dat $TMPDIR/
-cp $CWD/virga/call_virga.py $TMPDIR/
-cp $CWD/virga/virga2marcs_script.py $TMPDIR/
-
 cp $CWD/krome/MARCS_build/*.dat $TMPDIR/
 cp -r $CWD/krome/ $TMPDIR/
 cp -r GGchem $TMPDIR/
@@ -94,10 +95,6 @@ MARCS_EXIT=$?
 if [ -f arcivaab.dat ]; then cp arcivaab.dat  $CWD/${out_filename}.arciv; fi
 if [ -f mxmodel.dat ]; then cp mxmodel.dat    $CWD/${out_filename}.dat; fi
 if [ -f full_output.dat ]; then cp full_output.dat $CWD/${out_dir}; fi
-if [ -f marcs2virga.dat ]; then cp marcs2virga.dat $CWD/${out_dir}; fi
-if [ -f virga2marcs_mmr.dat ]; then cp virga2marcs_mmr.dat $CWD/${out_dir}; fi
-if [ -f virga2marcs_sedflux.dat ]; then cp virga2marcs_sedflux.dat $CWD/${out_dir}; fi
-if [ -f virga_particle_props.dat ]; then cp virga_particle_props.dat $CWD/${out_dir}; fi
 cp $CWD/slurm-$SLURM_JOB_ID.out $CWD/${out_dir} 2>/dev/null
 
 rm -rf $TMPDIR

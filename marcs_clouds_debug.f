@@ -10004,17 +10004,23 @@ C ******* NEXT STATEMENT FIXES T80G4M0 BUT NOT TESTED FOR ALL MODELS
       DG(K)=0.
       DP(K)=0.
       DP(K+NTAU-1)=0.
-C NOCONV_FULLOFF_FIX (2026-11-30): this branch zeroed the D-equation
-C outputs but never VV/FFC/GG themselves -- those only reset via the
-C hysteresis check below, which lives in the K>NOCONV branch and is
-C never reached here. A restart archive with convection already
-C active left these frozen at their stale inherited value forever
-C whenever NOCONV>=NTAU (or just large). Zero them explicitly so
-C "no convection" actually means no convection, not "whatever was
-C inherited never gets touched."
-      VV(K)=0.D0
-      FFC(K)=0.D0
-      GG(K)=0.D0
+C NOCONV_FULLOFF_FIX (2026-11-30, scope-corrected 2026-12-01): this
+C branch zeroed the D-equation outputs but never VV/FFC/GG themselves
+C -- those only reset via the hysteresis check below (K>NOCONV branch,
+C never reached here). Harmless to leave stale when NOCONV is a normal
+C value (layers 1..NOCONV sit above the convective zone and VV/FFC/GG
+C are already ~0 there), but when NOCONV>=NTAU -- the whole atmosphere
+C -- those stale inherited values from a convection-active restart
+C archive never get reset at all. Gate strictly to that regime: an
+C earlier unconditional version of this fix changed normal-NOCONV
+C decks' behavior too (e.g. NOCONV=16 cloud-free restarts stopped
+C reconverging) because it zeroed layers that depend on their
+C inherited VV/FFC/GG even when not truly convection-free.
+      IF (NOCONV.GE.NTAU) THEN
+       VV(K)=0.D0
+       FFC(K)=0.D0
+       GG(K)=0.D0
+      ENDIF
 205   CONTINUE
 C
 C VFIX OPTION
@@ -12192,17 +12198,23 @@ C ******* NEXT STATEMENT FIXES T80G4M0 BUT NOT TESTED FOR ALL MODELS
       DG(K)=0.
       DP(K)=0.
       DP(K+NTAU-1)=0.
-C NOCONV_FULLOFF_FIX (2026-11-30): this branch zeroed the D-equation
-C outputs but never VV/FFC/GG themselves -- those only reset via the
-C hysteresis check below, which lives in the K>NOCONV branch and is
-C never reached here. A restart archive with convection already
-C active left these frozen at their stale inherited value forever
-C whenever NOCONV>=NTAU (or just large). Zero them explicitly so
-C "no convection" actually means no convection, not "whatever was
-C inherited never gets touched."
-      VV(K)=0.D0
-      FFC(K)=0.D0
-      GG(K)=0.D0
+C NOCONV_FULLOFF_FIX (2026-11-30, scope-corrected 2026-12-01): this
+C branch zeroed the D-equation outputs but never VV/FFC/GG themselves
+C -- those only reset via the hysteresis check below (K>NOCONV branch,
+C never reached here). Harmless to leave stale when NOCONV is a normal
+C value (layers 1..NOCONV sit above the convective zone and VV/FFC/GG
+C are already ~0 there), but when NOCONV>=NTAU -- the whole atmosphere
+C -- those stale inherited values from a convection-active restart
+C archive never get reset at all. Gate strictly to that regime: an
+C earlier unconditional version of this fix changed normal-NOCONV
+C decks' behavior too (e.g. NOCONV=16 cloud-free restarts stopped
+C reconverging) because it zeroed layers that depend on their
+C inherited VV/FFC/GG even when not truly convection-free.
+      IF (NOCONV.GE.NTAU) THEN
+       VV(K)=0.D0
+       FFC(K)=0.D0
+       GG(K)=0.D0
+      ENDIF
 205   CONTINUE
 C
 C VFIX OPTION
