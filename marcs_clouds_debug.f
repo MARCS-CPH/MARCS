@@ -7437,12 +7437,12 @@ C K_zz was implicitly INTEGER (name starts with K); typed real*8 in all 4 routin
       real*8 K_zz
       common /conv_help/ abund_freq,icalc_abund
       common /virga_ramp/ virgaramp, virgaramp_min, virga_ramp_it,
-     >   cond_strength(ndp), ramp_length(ndp), virga_frac(ndp),
+     >   cond_strength(ndp), ramp_length(ndp), virga_frac_cond(ndp),
      >   virgaramp_clouds, ramp_length_clouds(ndp),
      >   virga_frac_clouds(ndp)
       integer :: virgaramp, virgaramp_min, virga_ramp_it, ramp_length,
      >   virgaramp_clouds, ramp_length_clouds
-      real*8 :: cond_strength, virga_frac, virga_frac_clouds
+      real*8 :: cond_strength, virga_frac_cond, virga_frac_clouds
 C Default effectively disables the clamp (min() always picks the
 C ramped term) -- lower this to run the exploratory sweep.
       real*8, parameter :: cloud_opac_scale = 1.d30
@@ -8851,12 +8851,12 @@ C when latent=1 -- see OSTABLOOK for how these commons are filled.
       real*8 :: sedflux_in(ndp,nr_cond)
       common /latent_sedflux/ sedflux_in
       common /virga_ramp/ virgaramp, virgaramp_min, virga_ramp_it,
-     >   cond_strength(ndp), ramp_length(ndp), virga_frac(ndp),
+     >   cond_strength(ndp), ramp_length(ndp), virga_frac_cond(ndp),
      >   virgaramp_clouds, ramp_length_clouds(ndp),
      >   virga_frac_clouds(ndp)
       integer :: virgaramp, virgaramp_min, virga_ramp_it, ramp_length,
      >   virgaramp_clouds, ramp_length_clouds
-      real*8 :: cond_strength, virga_frac, virga_frac_clouds
+      real*8 :: cond_strength, virga_frac_cond, virga_frac_clouds
       integer :: force_abund_next
       common /force_abund/ force_abund_next
       real*8 :: FFL(ndp), L_cond
@@ -9813,7 +9813,7 @@ C init_thermo). Left at 0 where latent=0 or no phase matches.
      >            - cond_heatf_phase(i_cond,j_phase))
      >            / cond_molmass_gas(i_cond) * 1.d7
                 FFL(k) = FFL(k)
-     >            + virga_frac(k) * L_cond * sedflux_in(k,i_cond)
+     >            + virga_frac_cond(k) * L_cond * sedflux_in(k,i_cond)
                 exit
               endif
             enddo
@@ -9827,9 +9827,9 @@ C init_thermo). Left at 0 where latent=0 or no phase matches.
         endif
         write(255,*) 'iteration ', it
         write(255,*) 'layer  TT[K]  FFC[erg/cm2/s]  FFL[erg/cm2/s]',
-     >    '  virga_frac'
+     >    '  virga_frac_cond'
         do k=1,ntau
-          write(255,*) k, TT(k), FFC(k), FFL(k), virga_frac(k)
+          write(255,*) k, TT(k), FFC(k), FFL(k), virga_frac_cond(k)
         enddo
         close(255)
       endif
@@ -13818,16 +13818,19 @@ C this subroutine's own "it" (below) is an unrelated loop index.
       common /CIT/ it_outer, itmax_outer
       common /onemor_it/ onemor
       common /virga_ramp/ virgaramp, virgaramp_min, virga_ramp_it,
-     >   cond_strength(ndp), ramp_length(ndp), virga_frac(ndp),
+     >   cond_strength(ndp), ramp_length(ndp), virga_frac_cond(ndp),
      >   virgaramp_clouds, ramp_length_clouds(ndp),
      >   virga_frac_clouds(ndp)
       integer :: virgaramp, virgaramp_min, virga_ramp_it,
      >   ramp_length, it_outer, itmax_outer,
      >   target_length, iterations_remaining, onemor,
      >   virgaramp_clouds, ramp_length_clouds, target_length_clouds
-      real*8 :: cond_strength, virga_frac, cond_strength_max,
+      real*8 :: cond_strength, virga_frac_cond, cond_strength_max,
      >   virga_frac_clouds
       logical :: warn_truncated
+C PARAMETERs are per-routine in Fortran, not shared via COMMON -- must
+C match SOLVE's value (marcs_clouds_debug.f default: .false.).
+      logical, parameter :: virga_freeze_location = .false.
 
       character(len=50) condensates(nr_cond)
       real*8 :: cond_pp_init(nr_cond)
@@ -14008,9 +14011,11 @@ C ICALC_CLOUD gate: VIRGA's write/call/read only run when icalc_cloud
 C allows it -- otherwise everything it produces stays frozen.
       if (ivirga_on.eq.1 .and. icalc_cloud.eq.1) then
 C Ramp length for the worst-condensing layer (iterations); weaker
-C layers ramp proportionally faster. Floor avoids a rounded-to-zero ramp.
+C layers ramp proportionally faster. Floor avoids a rounded-to-zero ramp
+C (div-by-zero in virga_frac_cond below) -- 1 is the lowest safe value, not
+C 2: that extra floor was silently capping weak layers at 50% (2026-12-02).
       virgaramp = 10
-      virgaramp_min = 2
+      virgaramp_min = 1
 C CLOUDS_SEPARATE_RAMP (2026-11-27): own ramp rate for CLOUDS opacity,
 C decoupled from CNDNSA/LATENT's shared virgaramp -- edit and rebuild
 C to test a different CLOUDS ramp rate in isolation.
@@ -14171,7 +14176,7 @@ C silently merging cloud opacity at the wrong wavelength.
       enddo
       read(255,*) dummy_header
       endif
-C x_virga/s_virga are now ramped by virga_frac at the OPAC merge
+C x_virga/s_virga are now ramped by virga_frac_cond at the OPAC merge
 C (~line 7392), same as LATENT/CNDNSA -- done, 2026-11-27.
 C TODO (later, not yet useful without a converged model to restart):
 C persist x_virga_old/s_virga_old to disk like krome_flux_rad.dat, so
@@ -14179,7 +14184,7 @@ C the blend above survives across separate SLURM invocations too.
       close(255)
 
 C Ramp length from condensate strength (floored, capped to iterations
-C left), then virga_frac. Driven by CNDNSA's condensate mmr when it's
+C left), then virga_frac_cond. Driven by CNDNSA's condensate mmr when it's
 C on; falls back to LATENT's sedimentation flux (same underlying virga
 C output, just a different proportional quantity) when only LATENT is.
       if (cndnsa.eq.1) then
@@ -14211,12 +14216,12 @@ C output, just a different proportional quantity) when only LATENT is.
      >    iterations_remaining,'iterations remained.'
       endif
       do k=1,ntau
-        virga_frac(k) = min(1.0d0,
+        virga_frac_cond(k) = min(1.0d0,
      >    dble(virga_ramp_it)/dble(ramp_length(k)))
       enddo
 C CLOUDS_SEPARATE_RAMP: same per-layer condensate-strength scaling,
 C own target rate (virgaramp_clouds) -- CNDNSA/LATENT keep using
-C virga_frac above, unaffected.
+C virga_frac_cond above, unaffected.
       do k=1,ntau
         if (cond_strength(k).le.0.d0) then
           target_length_clouds = 1
@@ -14232,8 +14237,13 @@ C virga_frac above, unaffected.
       enddo
 C onemor confirmation pass: test real, full-strength physics before
 C letting the model declare convergence, regardless of ramp progress.
-      if (onemor.eq.1) then
-        virga_frac = 1.0d0
+C ONEMOR_FREEZE (2026-12-01): onemor never fires for frozen-location
+C runs (icalc_cloud forced 0 for it>1 below), so this override never
+C reached them -- the single it=1 computation stayed at whatever the
+C ramp's first rung gave, not full magnitude. Bypass the ramp outright
+C when frozen; it's a one-shot computation, not a multi-iteration one.
+      if (onemor.eq.1 .or. virga_freeze_location) then
+        virga_frac_cond = 1.0d0
         virga_frac_clouds = 1.0d0
       endif
       endif
@@ -14288,7 +14298,7 @@ C strength again the moment local condensate happens to be zero.
             mmr_lost = qt_deep - (mmr_t_in(k,i) - mmr_c_in(k,i))
             mmr_lost = max(mmr_lost, 0.d0)
             elem_depletion(eindex,k) = elem_depletion(eindex,k)
-     >        + virga_frac(k) * elem_count_tmp * mmr_lost
+     >        + virga_frac_cond(k) * elem_count_tmp * mmr_lost
      >          * avogadro / stoich_molmass
           enddo
         enddo
@@ -14358,12 +14368,12 @@ C live ppallmol is the post-depletion value actually used downstream).
         if (maxval(elem_depletion(n,:)).gt.0.d0) then
           write(252,*) 'Element: ', trim(abcname(n))
           write(252,*) 'layer  f_gas  abinit  abundforgg_depleted',
-     >      '  virga_frac'
+     >      '  virga_frac_cond'
           do k=1,ntau
             f_gas_val = 1.d0 - elem_depletion(n,k) * xmh
      >        * mean_mass_per_H / 10.d0**(abinit(n)-12.d0)
             write(252,*) k, max(f_gas_val,1.d-10), abinit(n),
-     >        abundforgg_depleted(n,k), virga_frac(k)
+     >        abundforgg_depleted(n,k), virga_frac_cond(k)
           enddo
         endif
       enddo
