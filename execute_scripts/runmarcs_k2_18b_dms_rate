@@ -84,6 +84,7 @@ MARCS_EXIT=$?
 
 if [ -f arcivaab.dat ]; then cp arcivaab.dat ${out_dir}marcs_output.arciv; fi
 if [ -f mxmodel.dat ]; then cp mxmodel.dat ${out_dir}marcs_output.dat; fi
+if [ -f marcs_debug.log ]; then cp marcs_debug.log $(dirname ${out_dir}marcs_output.dat)/; fi
 for f in marcs2ggchem.in ggchem_out.txt spectrum.dat full_output.dat noneq_full_output.dat \
          noneq_final_output.dat noneq_flux_rad.dat noneq_expansion.dat KROME_ERROR_REPORT; do
   if [ -f "$TMPDIR/$f" ]; then cp $TMPDIR/$f ${out_dir}; fi

@@ -1504,7 +1504,12 @@ C
       COMMON /CLIN/lin_cia
       COMMON/CI5/abmarcs(18,ndp),ANJON(18,5),H(5),PART(18,5),
      *DXI,F1,F2,F3,F4,F5,XKHM,XMH,XMY(ndp)
-      COMMON/CA2/RCA2DUM(40000),ICA2DUM(2002),NKOMP
+C ICA2DUM_FIX (2026-11-26): commit 087cd1d grew KOMPLA to 6000 in every
+C other COMMON/CA2/ declaration but left this dummy-aliased one at its
+C old size, so DETABS reads NKOMP as a KOMPLA element (effectively 0)
+C and skips its own component-name setup. Verified in a variant
+C (marcs_ica2fix.f): reconverges solar in 2 iterations instead of ~31.
+      COMMON/CA2/RCA2DUM(40000),ICA2DUM(6002),NKOMP
       COMMON/CA5/AB(30),FAKT(30),PE(NDP),T(NDP),
      *           XLA(MAXWLSET),XLA3(MAXWLSET),RO,
      *SUMABS,SUMSCA,VIKTR,ISET,NLB
@@ -8811,9 +8816,7 @@ C SPACE ALLOCATION
       common /irradcs/Pstar(ndp),rstar, semimajor,tbottom         !irrin=1~comp.irrad,steff=rad*
       common /dustplot/ x_gas(ndp,nwl), s_gas(ndp,nwl), gas_opac(ndp)
       common /ch4/ nch4
-      character*24 file_name
-      character*8 file_id
-      common /ctcorlast/tcorlast 
+      common /ctcorlast/tcorlast
       DATA IVERS,IEDIT/21,1/
       common /noneq/ conv_crit,noneq_on,noneq_photo_on,
      >  noneq_photo_scale,mixing_on
@@ -9986,10 +9989,11 @@ C T <= 0 is nonsense; big Pe/Pg steps are handled below (IPRESS, TRYCK)
         endif
       enddo
       t_bad = gd_bk.gt.0
-      write(*,9931) it,(gd_r(iv),gd_k(iv),iv=1,6)
 9931  format(' GUARD it=',I3,' max|corr|/state (layer) T,PE,FC,V,PR,P:',
      >  6(1PE9.2,'(',I2,')'))
       if (t_bad) then
+C ratios are printed only for a rejected correction
+        write(*,9931) it,(gd_r(iv),gd_k(iv),iv=1,6)
         n_tbad = n_tbad + 1
         write(*,*) 'WARNING: Newton correction rejected at iteration ',
      >    it,' (',n_tbad,' in a row): layer ',gd_bk,' variable ',gd_bv,
@@ -10142,14 +10146,6 @@ C
       PM = SIGN(1.0D0,T(I))
       TCORMX=MAX(TCORMX,ABS(T(I)))
 4071  TCORMXM=PM*TCORMX
-      write(file_id,'(i3)') iter
-      file_name = 'PT_struct_' // trim(adjustl(file_id)) // '.dat'
-      open(unit=73972, file=file_name, status='new')
-      do i=1, ntau
-      write(73972,*) 
-     * TT(i), ",", PP(i), ",", PPE(i), "," ,ROSS(i)
-      end do
-      close(73972)
       PRINT408, TCORMX,KORT,KCMX
 408   FORMAT(' Maximum correction applied was',F6.1,
      *     ' for applied kort =',I2,' (largest wanted was layer',I3,
@@ -13386,13 +13382,10 @@ C layers ramp proportionally faster. Floor avoids a rounded-to-zero ramp.
       open(unit=23961, file='virga_condensates.dat', status='old')!read in condensates to be considered in virga
       do i=1,nr_cond
        read(23961,'(A)') condensates(i)
-       write(*,*) condensates(i)
       molnames_index=777
        do j=1,543 !number of molecues in molnames
        if (trim(molnames(j)).eq.trim(condensates(i))) then
             molnames_index=j
-            write(*,*) 'match found for ', trim(condensates(i)),
-     >        ' at index ', molnames_index
             cond_pp_init(i) = ppallmol(ntau,molnames_index)
             cond_molidx(i) = molnames_index
        exit
@@ -13451,7 +13444,8 @@ C     assuming the two grids already line up.
       enddo
       close(370)
 
-      call system('python3 call_virga.py') !runs virga on the written-out PT/condensate profile
+C virga's messages go to the debug file; python errors still reach stderr
+      call system('python3 call_virga.py >> marcs_debug.log')
 
 C Single unified read: Virga always writes all three sections (CNDNSA
 C qc+qt, LATENT sedflux, CLOUDS opacity) regardless of which of these
@@ -13549,9 +13543,11 @@ C output, just a different proportional quantity) when only LATENT is.
         if (ramp_length(k).lt.target_length) warn_truncated = .true.
       enddo
       if (warn_truncated) then
-        write(*,*) 'WARNING: virga ramp truncated below its target',
+        open(unit=7790, file='marcs_debug.log', position='append')
+        write(7790,*) 'WARNING: virga ramp truncated below its target',
      >    ' at iteration',it_outer,'/',itmax_outer,' --',
      >    iterations_remaining,'iterations remained.'
+        close(7790)
       endif
       do k=1,ntau
         virga_frac(k) = min(1.0d0,
@@ -14931,10 +14927,6 @@ C per-iteration diagnostic write below.
        if (not_found==.True.) then
         not_counter=not_counter+1
         index_not(not_counter)= i
-        if (first_not_call.eq. .True.) then
-        write(*,*) trim(chem_spec(i)),
-     >  ' has not been found in MARCS'
-        endif
        endif
       enddo
 
@@ -14948,6 +14940,7 @@ C per-iteration diagnostic write below.
        if (first_not_call.eq..True.) then
        write(*,*) 'Species not found in MARCS or initial abundances',
      >  'will be set to default abundance ',default_abun
+       write(*,'(8(1X,A12))') (chem_spec(index_not(j)),j=1,not_counter)
        first_not_call=.False.
        endif
       endif
@@ -15336,8 +15329,11 @@ C report how closely the fixed cells kept their listed value
           endif
         enddo
       enddo
-      if (ncount.gt.0) write(*,'(A,I4,A,I6,A,ES9.2)') 'FIXED it=',it,
-     >  ' cells=',ncount,' max rel deviation=',pin_sum_chk
+      if (ncount.gt.0 .and. (noneq_debug.eq.1 .or.
+     >  pin_sum_chk.gt.1.0d-6)) then
+        write(*,'(A,I4,A,I6,A,ES9.2)') 'FIXED it=',it,
+     >    ' cells=',ncount,' max rel deviation=',pin_sum_chk
+      endif
 C Non-eq mean mass/particle for METPE=2 (mu_metpe, common /cmuk/):
 C overwrite OSTABLOOK's GGchem-equilibrium default with the true, fully-settled value. M is excluded.
       if (noneq_on.eq.1) then
@@ -15462,6 +15458,8 @@ C A species with a source but no sink grows linearly.
       integer nsrc(nmols), nsnk(nmols), dn(nmols)
       logical has_src, has_snk, held
       logical, save :: done = .false.
+      integer noneq_debug, noneq_return
+      common /noneq_output/ noneq_debug, noneq_return
       if (done) return
       done = .true.
       n = min(nsp_in, nmols)
@@ -15494,8 +15492,8 @@ C a floor only adds particles: it is a source, never a sink
         has_snk = nsnk(i).gt.0 .or. svd(i).gt.0.0d0
         if (noneq_conv_skip_deadend .and. (has_src.neqv.has_snk)) then
           conv_skip(i) = .True.
-          write(*,'(A,A12)') 'SRCSINK not in convergence test: ',
-     >      names(i)
+          if (noneq_debug.eq.1) write(*,'(A,A12)')
+     >      'SRCSINK not in convergence test: ', names(i)
         endif
         if (has_src .and. .not.has_snk) then
           nwarn = nwarn + 1
@@ -15503,21 +15501,24 @@ C a floor only adds particles: it is a source, never a sink
      >      'SRCSINK WARNING no sink: ', names(i), ' sources=', nsrc(i),
      >      ' flux=', sfl(i), ' -> grows linearly, no steady state'
         endif
-        if (sfl(i).gt.0.0d0 .or. svd(i).gt.0.0d0) then
+        if (noneq_debug.eq.1 .and.
+     >    (sfl(i).gt.0.0d0 .or. svd(i).gt.0.0d0)) then
           write(*,'(A,A12,A,ES9.2,A,ES9.2,A,I3,A,I3)')
      >      'SRCSINK flux species ', names(i), ' flux=', sfl(i),
      >      ' vdep=', svd(i), ' srcs=', nsrc(i), ' sinks=', nsnk(i)
         endif
-        if (held) write(*,'(A,A12,A,F6.3)')
+        if (held .and. noneq_debug.eq.1) write(*,'(A,A12,A,F6.3)')
      >    'SRCSINK floor species ', names(i), ' fraction=', hold(i)
       enddo
-      write(*,'(A)',advance='no') 'SRCSINK sink-only species (decay):'
-      do i = 1, n
-        if (i.eq.idx_M) cycle
-        if (nsnk(i).gt.0 .and. nsrc(i).eq.0 .and. sfl(i).le.0.0d0)
-     >    write(*,'(A,A)',advance='no') ' ', trim(names(i))
-      enddo
-      write(*,*)
+      if (noneq_debug.eq.1) then
+        write(*,'(A)',advance='no') 'SRCSINK sink-only species (decay):'
+        do i = 1, n
+          if (i.eq.idx_M) cycle
+          if (nsnk(i).gt.0 .and. nsrc(i).eq.0 .and. sfl(i).le.0.0d0)
+     >      write(*,'(A,A)',advance='no') ' ', trim(names(i))
+        enddo
+        write(*,*)
+      endif
       write(*,'(A,I3,A)') 'SRCSINK summary:', nwarn,
      >  ' species with source but no sink (sink may be negligible)'
       return
@@ -15548,6 +15549,9 @@ C gas count over M at start and end of the solve, before any closure
       real*8 e_start(ntau), e_end, n_fix, d_max, d_end
       integer k_max
       logical, save :: closure_header = .True.
+      logical, save :: bc_header = .True.
+      integer noneq_debug, noneq_return
+      common /noneq_output/ noneq_debug, noneq_return
       real*8 num_den(ntau,nmols), T(ntau), mdens(ntau), wt(ntau)
       real*8 cf(0:ntau), flux_rev(ntau,nwr), photo_scale
       real*8 conv_crit, conv_rate, t_end, h_first, h_max, t_reached
@@ -15604,7 +15608,8 @@ C surface source flux/dz [cm-3 s-1], sink vdep/dz [s-1], per species
           dzb = wt(k)/mdens(k)
           surf_source(i) = sf_flux(i)/dzb
           surf_sink(i) = sf_vdep(i)/dzb
-          write(*,'(A,A,A,I4,A,ES10.3,A,ES10.3,A,ES10.3,A,ES10.3)')
+          if (bc_header)
+     >      write(*,'(A,A,A,I4,A,ES10.3,A,ES10.3,A,ES10.3,A,ES10.3)')
      >      'SURFACE ',trim(nm(i)),' layer=',k,' flux=',sf_flux(i),
      >      ' vdep=',sf_vdep(i),' dz[cm]=',dzb,' src[cm-3 s-1]=',
      >      surf_source(i)
@@ -15616,10 +15621,12 @@ C surface source flux/dz [cm-3 s-1], sink vdep/dz [s-1], per species
         if (esc_vel_in(i).gt.0.0d0) then
           dzb = wt(1)/mdens(1)
           esc_sink(i) = esc_vel_in(i)/dzb
-          write(*,'(A,A,A,ES10.3,A,ES10.3)') 'ESCAPE LOSS ',
+          if (bc_header)
+     >      write(*,'(A,A,A,ES10.3,A,ES10.3)') 'ESCAPE LOSS ',
      >      trim(nm(i)),' rate[s-1]=',esc_sink(i),' dz_top[cm]=',dzb
         endif
       enddo
+      bc_header = .False.
       neq = ntau*nmols
       ml = nmols
       mu = nmols
@@ -15650,7 +15657,8 @@ C surface source flux/dz [cm-3 s-1], sink vdep/dz [s-1], per species
       iwork(1) = ml
       iwork(2) = mu
       iwork(6) = noneq_max_steps
-      write(*,'(A,I3,A,I7,A,ES9.2,A,ES9.2,A,ES9.2)') 'NONEQ it=',
+      if (noneq_debug.eq.1)
+     >  write(*,'(A,I3,A,I7,A,ES9.2,A,ES9.2,A,ES9.2)') 'NONEQ it=',
      >  it_out,' neq=',neq,' rtol=',noneq_rtol,' atol=',noneq_atol,
      >  ' t_end=',t_end
       call system_clock(c0,cr)
@@ -15732,6 +15740,7 @@ C convergence test: change vs the state at half the time
           enddo
           n_total_drift = max(n_total_drift, abs(msum/mdens(k)-1.0d0))
         enddo
+        if (noneq_debug.eq.1) then
         write(*,'(A,I3,A,I3,A,ES9.2,A,I6,A,I7,A,I5,A,ES9.2,A,I2)')
      >    'NONEQ it=',it_out,' chunk=',ic,' t=',tt,' nst=',iwork(11),
      >    ' nfe=',iwork(12),' nje=',iwork(13),' hu=',rwork(11),
@@ -15745,6 +15754,7 @@ C convergence test: change vs the state at half the time
      >    conv_change_floored,' rate=',conv_change_rate_floored,
      >    ' ncell>crit=',ncell2,
      >    (trim(nm(t2i(jj))),'/L',t2k(jj),'=',t2v(jj),jj=1,3)
+        endif
         call flush(6)
         if (ic.ge.3 .and. conv_change_floored.lt.conv_crit
      >    .and. (conv_rate.le.0.0d0 .or.
@@ -15813,13 +15823,18 @@ C closure rescales only the free species; fixed cells keep their value
         endif
       enddo
       close(7788)
+      if (noneq_debug.eq.1) then
       write(*,'(A,I3,A,I2,A,ES10.3,A,I3,A,F9.6,A,F9.6)') 'CLOSURE it=',
      >  it_out,' mode=',noneq_closure,' max|E_end-E_start|=',d_max,
      >  ' layer',k_max,' E_start=',e_start(k_max),' E_end=',d_end
-      write(*,'(A,I3,A,L2,A,ES9.2,A,I7,A,I7,A,I6,A,ES9.2,A,F8.1)')
+      endif
+C solver statistics go to the debug file to keep the slurm output short
+      open(unit=7790, file='marcs_debug.log', position='append')
+      write(7790,'(A,I3,A,L2,A,ES9.2,A,I7,A,I7,A,I6,A,ES9.2,A,F8.1)')
      >  'NONEQ_DONE it=',it_out,' converged=',converged,' t=',tt,
      >  ' nst=',iwork(11),' nfe=',iwork(12),' nje=',iwork(13),
      >  ' clipped_sum=',clipped_total,' wall[s]=',dble(c1-c0)/dble(cr)
+      close(7790)
       deallocate(state, state_prev_chunk, rwork, atolv, iwork)
       deallocate(temp, mix_below, mix_above, mix_loss, photo_rates,
      >  surf_source, surf_sink, surf_layer, n_floor, esc_sink)
