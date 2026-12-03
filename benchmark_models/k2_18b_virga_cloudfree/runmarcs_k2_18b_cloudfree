@@ -94,6 +94,7 @@ MARCS_EXIT=$?
 ### COPY FILES AFTER RUN -- all into out_dir, never back into in_dir ###
 if [ -f arcivaab.dat ]; then cp arcivaab.dat  $CWD/${out_filename}.arciv; fi
 if [ -f mxmodel.dat ]; then cp mxmodel.dat    $CWD/${out_filename}.dat; fi
+if [ -f marcs_debug.log ]; then cp marcs_debug.log $(dirname $CWD/${out_filename}.dat)/; fi
 if [ -f full_output.dat ]; then cp full_output.dat $CWD/${out_dir}; fi
 cp $CWD/slurm-$SLURM_JOB_ID.out $CWD/${out_dir} 2>/dev/null
 

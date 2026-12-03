@@ -83,6 +83,7 @@ MARCS_EXIT=$?
 ### MAIN FILES
 cp arcivaab.dat    	$CWD/${out_filename}.arciv
 cp mxmodel.dat     	$CWD/${out_filename}.dat
+if [ -f marcs_debug.log ]; then cp marcs_debug.log $(dirname $CWD/${out_filename}.dat)/; fi
 cp full_output.dat	$CWD/${out_dir}/full_output.dat
 cp $CWD/slurm-$SLURM_JOB_ID.out $CWD/${out_dir} 2>/dev/null
 cp $TMPDIR/spectrum.dat $CWD/${out_dir}

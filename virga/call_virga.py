@@ -8,6 +8,11 @@ marcs.f's OSTABLOOK to read.
 """
 import os
 import sys
+import warnings
+
+# numeric warnings go to stdout, which MARCS sends to marcs_debug.log; errors stay on stderr
+warnings.showwarning = lambda msg, cat, fname, line, *a, **k: print(
+    warnings.formatwarning(msg, cat, fname, line), end='')
 import importlib.util
 
 # needed for `import virga.justdoit` (the ext_mmr-patched copy lives
@@ -38,7 +43,6 @@ MIE_DATA_DIR = '/groups/astro/tbalduin/virga_mie_data'
 FSED = 5.0
 
 if __name__ == '__main__':
-    print(f'call_virga.py: FSED = {FSED}')
     run_virga(input_dir='.',
               mieff_dir=f'{VIRGA_MARCS_REPO}/virga/',
               mie_data_dir=MIE_DATA_DIR,

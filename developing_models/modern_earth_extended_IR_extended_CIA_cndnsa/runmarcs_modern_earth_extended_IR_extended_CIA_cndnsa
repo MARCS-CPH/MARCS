@@ -81,6 +81,7 @@ echo "marcs exited with status $MARCS_EXIT"
 
 if [ -f arcivaab.dat ]; then cp arcivaab.dat  ${out_dir}/marcs_output.arciv; fi
 if [ -f mxmodel.dat ]; then cp mxmodel.dat    ${out_dir}/marcs_output.dat; fi
+if [ -f marcs_debug.log ]; then cp marcs_debug.log $(dirname ${out_dir}/marcs_output.dat)/; fi
 if [ -f full_output.dat ]; then cp full_output.dat ${out_dir}; fi
 if [ -f krome_final_output.dat ]; then cp krome_final_output.dat ${out_dir}; fi
 if [ -f cndnsa_diag.dat ]; then cp cndnsa_diag.dat ${out_dir}; fi
