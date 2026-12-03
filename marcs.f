@@ -8863,8 +8863,6 @@ C SPACE ALLOCATION
       common /irradcs/Pstar(ndp),rstar, semimajor,tbottom         !irrin=1~comp.irrad,steff=rad*
       common /dustplot/ x_gas(ndp,nwl), s_gas(ndp,nwl), gas_opac(ndp)
       common /ch4/ nch4
-      character*24 file_name
-      character*8 file_id
       common /ctcorlast/tcorlast 
       DATA IVERS,IEDIT/21,1/
       common /noneq/ conv_crit,krome_on,krome_photo_on,
@@ -10084,10 +10082,11 @@ C (gd_c(1) is the damping-aware estimate set above, not raw T(nchk))
         endif
       enddo
       t_bad = gd_bk.gt.0
-      write(*,9931) it,(gd_r(iv),gd_k(iv),iv=1,6)
 9931  format(' GUARD it=',I3,' max|corr|/state (layer) T,PE,FC,V,PR,P:',
      >  6(1PE9.2,'(',I2,')'))
       if (t_bad) then
+C ratios are printed only for a rejected correction
+        write(*,9931) it,(gd_r(iv),gd_k(iv),iv=1,6)
         n_tbad = n_tbad + 1
         write(*,*) 'WARNING: Newton correction rejected at iteration ',
      >    it,' (',n_tbad,' in a row): layer ',gd_bk,' variable ',gd_bv,
@@ -10258,14 +10257,6 @@ C
       PM = SIGN(1.0D0,T(I))
       TCORMX=MAX(TCORMX,ABS(T(I)))
 4071  TCORMXM=PM*TCORMX
-      write(file_id,'(i3)') iter
-      file_name = 'PT_struct_' // trim(adjustl(file_id)) // '.dat'
-      open(unit=73972, file=file_name, status='new')
-      do i=1, ntau
-      write(73972,*) 
-     * TT(i), ",", PP(i), ",", PPE(i), "," ,ROSS(i)
-      end do
-      close(73972)
       PRINT408, TCORMX,KORT,KCMX
 408   FORMAT(' Maximum correction applied was',F6.1,
      *     ' for applied kort =',I2,' (largest wanted was layer',I3,
@@ -13514,13 +13505,10 @@ C layers ramp proportionally faster. Floor avoids a rounded-to-zero ramp.
       open(unit=23961, file='virga_condensates.dat', status='old')!read in condensates to be considered in virga
       do i=1,nr_cond
        read(23961,'(A)') condensates(i)
-       write(*,*) condensates(i)
       molnames_index=777
        do j=1,543 !number of molecues in molnames
        if (trim(molnames(j)).eq.trim(condensates(i))) then
             molnames_index=j
-            write(*,*) 'match found for ', trim(condensates(i)),
-     >        ' at index ', molnames_index
             cond_pp_init(i) = ppallmol(ntau,molnames_index)
             cond_molidx(i) = molnames_index
        exit
@@ -13579,7 +13567,8 @@ C     assuming the two grids already line up.
       enddo
       close(370)
 
-      call system('python3 call_virga.py') !runs virga on the written-out PT/condensate profile
+C virga's messages go to the debug file; python errors still reach stderr
+      call system('python3 call_virga.py >> marcs_debug.log')
 
 C Single unified read: Virga always writes all three sections (CNDNSA
 C qc+qt, LATENT sedflux, CLOUDS opacity) regardless of which of these
@@ -13677,9 +13666,11 @@ C output, just a different proportional quantity) when only LATENT is.
         if (ramp_length(k).lt.target_length) warn_truncated = .true.
       enddo
       if (warn_truncated) then
-        write(*,*) 'WARNING: virga ramp truncated below its target',
+        open(unit=7790, file='marcs_debug.log', position='append')
+        write(7790,*) 'WARNING: virga ramp truncated below its target',
      >    ' at iteration',it_outer,'/',itmax_outer,' --',
      >    iterations_remaining,'iterations remained.'
+        close(7790)
       endif
       do k=1,ntau
         virga_frac(k) = min(1.0d0,
@@ -15117,10 +15108,6 @@ C per-iteration diagnostic write below.
        if (not_found==.True.) then
         not_counter=not_counter+1
         index_not(not_counter)= i
-        if (first_not_call.eq. .True.) then
-        write(*,*) trim(chem_spec(i)),
-     >  ' has not been found in MARCS'
-        endif
        endif
       enddo
 
@@ -15128,6 +15115,7 @@ C per-iteration diagnostic write below.
        if (first_not_call.eq..True.) then
        write(*,*) 'Species not found in MARCS or initial abundances',
      >  'will be set to default abundance ',default_abun
+       write(*,'(8(1X,A12))') (chem_spec(index_not(j)),j=1,not_counter)
        first_not_call=.False.
        endif
       endif
@@ -15308,8 +15296,11 @@ C log the applied layer profile of every pinned species
           mdens_scale = mdens_true/num_den_save(k,M_index)
         endif
         if (abs(mdens_scale-1.0).gt.0.01) then
-          write(*,*) 'INITMD mass-conservation rescale at layer',k,
+C chemistry statistics go to the debug file
+          open(unit=7790, file='marcs_debug.log', position='append')
+          write(7790,*) 'INITMD mass-conservation rescale at layer',k,
      >     ': factor=',mdens_scale
+          close(7790)
         endif
         num_den(k,:) = num_den_save(k,:)*mdens_scale
         if (M_counter.eq.1) num_den(k,M_index) = mdens_true
@@ -15449,8 +15440,11 @@ C rate (conv_rate, optional) + 3 consecutive passes to exit.
               tmax_new=max(vert_mix_time(k),krome_tmax) !if not converged, increase tmax to the maximum of the current tmax, vertical mixing timescale and user defined tmax
 
               if (tmax_new.eq.tmax) then
-                  write(*,*) 'Convergence not reached for layer ',k,
+                  open(7790, file='marcs_debug.log',
+     >              position='append')
+                  write(7790,*) 'Convergence not reached for layer ',k,
      >             'in time ', tmax
+                  close(7790)
               else
 C                Extend the time budget and resume from the current
 C                (time,dt,num_den) state instead of restarting from time=0 -

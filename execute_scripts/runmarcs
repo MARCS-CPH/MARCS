@@ -83,6 +83,7 @@ cp $input_spectrum $CWD/${out_dir}
 ### MAIN FILES
 cp arcivaab.dat    	$CWD/${out_filename}.arciv
 cp mxmodel.dat     	$CWD/${out_filename}.dat
+if [ -f marcs_debug.log ]; then cp marcs_debug.log $(dirname $CWD/${out_filename}.dat)/; fi
 cp $CWD/slurm-$SLURM_JOB_ID.out $CWD/${out_dir}
 cp $TMPDIR/spectrum.dat $CWD/${out_dir}
 #cp $TMPDIR/FLUX.DAT $CWD/${out_dir}

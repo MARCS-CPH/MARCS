@@ -7,6 +7,11 @@ writes virga2marcs.dat back into the current working directory for
 marcs.f's OSTABLOOK to read.
 """
 import sys
+import warnings
+
+# numeric warnings go to stdout, which MARCS sends to marcs_debug.log; errors stay on stderr
+warnings.showwarning = lambda msg, cat, fname, line, *a, **k: print(
+    warnings.formatwarning(msg, cat, fname, line), end='')
 
 # needed for `import virga.justdoit` in virga2marcs_script.py
 VIRGA_MARCS_REPO = '/groups/astro/tbalduin/virga_marcs'
