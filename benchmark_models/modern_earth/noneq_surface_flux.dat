@@ -1,0 +1,23 @@
+# surface_flux.dat DRAFT (modern Earth, global mean) -- for review, not decided
+# columns: species  flux [molecules cm-2 s-1]  vdep [cm s-1]
+# Source: Photochem paper (Wogan+2025, arXiv 2509.25578) Table 1; refs there:
+#   a Seinfeld&Pandis 2016, b Hauglustaine+1994, c Jackson+2020, d Schwieterman+2022,
+#   e Hu+2012, f Tsai+2021, g Li+2003.  VULCAN's BC_bot_Earth.txt differs for
+#   NO (1.3e10, vdep 0.001), N2O (2.3e9, vdep 1e-4), NH3 (1.5e9), NO2 vdep 0.01, NO3 vdep 0.1.
+# Not included: CH3CN (not in our network); O3/H2O2 deposition (absent in both tables);
+#   fixed bottom mixing ratios for N2, O2, CO2, H2O (needs a separate mechanism).
+CO     3.7e11   0.03
+CH4    1.4e11   0.0
+NO     3.0e9    0.01
+N2O    1.5e9    0.0
+NH3    1.5e10   1.0
+NO2    0.0      0.05
+NO3    0.0      0.05
+SO2    9.0e9    1.0
+H2S    2.0e8    0.015
+COS    5.4e7    0.003
+H2SO4  7.0e8    1.0
+HCN    1.7e8    0.13
+HNO3   0.0      4.0
+# CO2 held near 420 ppm: two-way exchange, flux = vdep * n(420 ppm) in layer 70
+CO2    9.73e13  0.01
