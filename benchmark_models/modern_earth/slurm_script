@@ -13,13 +13,8 @@ module load astro gdb
 CWD=$(pwd)
 TMPDIR=$(mktemp -p /dev/shm/ -u)
 
-# modern_earth quick restart check, 2026-09-05: verifies a short (ITEMAX=5)
-# restart off modern_earth's own canonical marcs_output.arciv (the
-# converged test85_earthnet_50iter_tconv2 state, full_network_earth
-# KROME network, TCONV=2.0K) still converges cleanly, before promoting
-# this folder into benchmark_models/. Carries krome_flux_rad.dat forward
-# from the canonical archive too, so this restart doesn't hit the same
-# radiation-field discontinuity that test84's restart did.
+# Restart check (ITEMAX=5) from this folder's reference run; the previous one is in old_photo/.
+# Build: KROME networks/non_eq/full_network_earth.dat -project=earth, options_photochem; EXEC=marcs_earth
 in_dir=./benchmark_models/modern_earth/
 out_dir=./benchmark_models/modern_earth/output/
 
@@ -53,7 +48,7 @@ cp $input_cia $TMPDIR/data/cia_list.dat
 
 cp ${in_filename}.arciv $TMPDIR/arcivaaa.dat
 
-cp $CWD/marcs2ggchem.in $TMPDIR/marcs2ggchem_template.in
+cp $CWD${data_folder}marcs2ggchem.in $TMPDIR/marcs2ggchem_template.in
 cp $CWD/GGchem/marcs2gg_partpp.dat $TMPDIR
 cp -r data/abinit_abmarcs.dat $TMPDIR/data
 cp -r data/dispol_* $TMPDIR/data

@@ -8930,6 +8930,8 @@ C GRAV=SURFACE GRAVITY, TEFF=EFFECTIVE TEMPERATURE, FLUX=STEFAN*TEFF**4/
       COMMON /CMOLRAT/ FOLD(NDP,8),MOLOLD,KL
       common /CPRINT/NPRINT
       COMMON /TAUC/TAU(NDP),DTAULN(NDP),JTAU
+      real*8 tau_beam,xj_beam
+      integer i_mu
       COMMON /CVAAGL/XL,W,NLAM
       COMMON /CSTYR/MIHAL,NOCONV /DEBUG/KDEBUG
 C MIHAL_GUARD: TAU above which radiative equilibrium (K<=MIHAL) is
@@ -9618,44 +9620,22 @@ C just for K=NTAU-1 only; this does it for all K).
             !calculate the radiative flux in eV cm-2 s-1 Hz-1 sr-1 from XJ with units erg s-1 cm-2 Å-1 for krome
             aa_to_cm_conv=1E-8 !converts Angstrom to centimeter
             ergs_to_eV_conv=6.242E11 !converts ergs to eV
-C DIRECT-BEAM ACTINIC FLUX (added on top of the diffuse XJ, for
-C photochemistry only -- does not modify XJ itself, so the
-C radiative-equilibrium/temperature solve is unaffected). Computed via
-C a plain Beer's-law attenuation of the incident stellar beam through a
-C monotonic cumulative optical-depth sum, using the same DTAUB
-C definition and single Eddington angle (0.5773503) SCATTR/TRANSC
-C already use for Pstar, so it is geometrically consistent with the
-C rest of the irradiation treatment. This sidesteps the boundary
-C pathology in SCATTR's Pstar recursion (marcs.f ~10246-10344), where
-C C=2/DTAUB and T=TAU(1)*(X(1)+S(1))/XMU both blow up when a single
-C top layer is optically very thick at a given wavelength (e.g. the
-C Schumann-Runge continuum), driving Pstar(1) toward numerical
-C underflow even though the true incident flux at the boundary should
-C be essentially unattenuated. A plain cumulative EXP(-tau) here is
-C monotonic and bounded by construction -- it can only correctly decay
-C toward (and, if genuinely negligible, underflow to) zero, never
-C amplify or flip sign the way the recursive elimination can.
-            xmu_dir=0.5773503D0
-            tau_cum_dir=0.0D0
-            delta_omega_dir=0.0D0
-            if (irrin.gt.0) then
-              Rsun_au=0.00465047
-              Rstar_au= rstar*Rsun_au
-              delta_omega_dir = (Rstar_au/(semimajor))**2.0 /
-     &          (4.0*(f_irrad))
-            endif
+C XJ per sr already holds the beam; KROME applies the 4 pi itself.
+C The direct beam is a floor: XJ is too low where the column is thin.
+            tau_beam=TAU(1)*(X(1)+S(1))
             do K=1, ntau
-            if (K.gt.1) then
-              dtaub_dir=.5*(X(K-1)+S(K-1)+X(K)+S(K))*
-     >          (TAU(K)-TAU(K-1))/xmu_dir
-              tau_cum_dir=tau_cum_dir+dtaub_dir
-            endif
-            xjdirect=0.0D0
+            if (K.gt.1) tau_beam=tau_beam+.5D0*
+     >        (X(K-1)+S(K-1)+X(K)+S(K))*(TAU(K)-TAU(K-1))
+            xj_beam=0.0D0
             if (irrin.gt.0) then
-              xjdirect=(delta_omega_dir/h_irrad)*bstar*EXP(-tau_cum_dir)
+              do i_mu=1,MMU_PP
+                xj_beam=xj_beam+0.5D0*exp(-tau_beam/XMU(i_mu))
+              enddo
+              xj_beam=xj_beam*bstar*(rstar*0.00465047D0/semimajor)**2
+     >          /(4.0D0*f_irrad)
             endif
-            FLUX_RAD(K,J)=max(0.0,(XJ(K)+xjdirect)*WLOS(J)*
-     >       (WLOS(j)*aa_to_cm_conv/CLIGHT)*ergs_to_eV_conv/(4*pi))
+            FLUX_RAD(K,J)=max(0.0D0,XJ(K),xj_beam)*WLOS(J)*
+     >       (WLOS(j)*aa_to_cm_conv/CLIGHT)*ergs_to_eV_conv
             enddo
        end if
       end if
