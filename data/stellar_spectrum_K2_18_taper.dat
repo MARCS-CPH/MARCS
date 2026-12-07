@@ -1,6 +1,7 @@
 # K2-18: benchmark star column 3 + UV excess below 265 nm (taper to zero at 125 nm); Lyman-alpha not included
 # excess = max(0, 1.2036e-17 + 1.4454e-20*(wl[A]-2300)) above 2000 A; below: 7.6999e-18*((wl[A]-1250)/750)^1.41
-1.24978000e+03 6.14340000e-09
+# First grid point (1249.78 A) is zero: the CH4, H2O and CO2 opacity files start at 125.0 nm, so light there would pass unattenuated.
+1.24978000e+03 0.00000000e+00
 1.25062000e+03 1.46007643e-03
 1.25145000e+03 4.82909935e-03
 1.25229000e+03 9.18953758e-03
