@@ -11,7 +11,7 @@
 
 # K2-18b z200, DMS comparison, case "dms_flux".
 # DMS enters as a surface flux into layer 47 (about 0.3 bar). Chemistry: our K2-18b v5 network.
-# Work in progress: this script has not been run as committed.
+# Test run 2026-12-07 from a clean export (job 1175866): runs, but 100/100 iterations, not converged.
 #
 # Build once, from the repository root (needs the GGchem and xsec setup in README.md):
 #   cp krome/options.log /tmp/krome_options.log.$USER
@@ -31,7 +31,7 @@ out_dir=${model_dir}/output/
 exe=marcs_k2_dms_flux
 krome_build=$CWD/krome/build_k2_dms_flux
 # restart radiation field (22 MB, 74 layers x 7949 bins), kept outside git
-flux_rad=/groups/astro/tbalduin/marcs_restart_files/K2_18b_dms_noneq_flux_rad.dat
+flux_rad=/groups/astro/tbalduin/marcs_restart_files/K2_18b_dms_noneq_flux_rad_uvfit260.dat
 
 for f in $CWD/$exe $CWD/GGchem/src16/ggchem16 $krome_build/info.log $flux_rad; do
   [ -e "$f" ] || { echo "missing: $f (see the build notes at the top of this script)"; exit 1; }
@@ -45,7 +45,7 @@ mkdir $TMPDIR/data/
 input_parameters=${model_dir}/marcs_K2_18b_dms_flux.input
 input_elabund=$CWD/data/elabund_K2_18b_CNOS_z200.dat
 input_opac=$CWD/data/mol_names_K2_75_DMS.dat
-input_spectrum=$CWD/data/stellar_spectrum_K2_18_7949.dat
+input_spectrum=$CWD/data/stellar_spectrum_K2_18_uvfit260_7949.dat
 input_jonabs=$CWD/data/jonabs.dat
 
 cp $input_parameters  $TMPDIR/mxms7.input
