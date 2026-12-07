@@ -9372,6 +9372,9 @@ C PRINT PRESSURE EQUATION
         KL=K
       ROSST(K)=(ROSST(K)-ROSS(K))/T(K)
       ROSSPE(K)=(ROSSPE(K)-ROSS(K))/PE(K)
+C PE(K)~1e-50..1e-78 in METPE=2 cool layers amplifies FP noise into
+C ~1e70 nonsense here; force the same zero-sensitivity K<=61 already has.
+      IF (METPE.EQ.2 .AND. PE(K).LT.1.0D-20) ROSSPE(K) = 0.D0
 C
 C TAU SCALES
       IF(K.GT.1) GO TO 162
