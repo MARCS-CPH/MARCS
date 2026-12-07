@@ -15,9 +15,10 @@ TMPDIR=$(mktemp -p /dev/shm/ -u)
 
 # earth_archean benchmark: rerun of earth_archean_standard with KROME's
 # full_network_v8.dat (the most elaborate non-eq network available) and
-# TCONV raised from 0.1 to 1.0 -- the first attempt at 0.1 plateaued for
+# TCONV raised from 0.1 to 2.0 (deck in this folder, despite "tconv1" in its name)
+# -- the first attempt at 0.1 plateaued for
 # 10+ iterations around 0.7-0.8K at a single layer and was heading for
-# the time limit without converging; 1.0 converged cleanly in 11
+# the time limit without converging; 2.0 converged cleanly in 11
 # iterations (final max correction 0.5K, "Successful termination of
 # execution!"). Build the binary with compile_KROME_archean.sh (then
 # make) before running this -- it targets full_network_v8.dat, matching
@@ -36,7 +37,7 @@ cp "$0" $CWD/${out_dir}
 mkdir $TMPDIR
 mkdir $TMPDIR/data/
 
-input_parameters=$CWD${input_folder}full_network_earth_archean_v8_tconv1.input
+input_parameters=$CWD/benchmark_models/earth_archean/full_network_earth_archean_v8_tconv1.input
 input_elabund=$CWD${data_folder}elabund_earth_archean.dat
 input_opac=$CWD${data_folder}mol_names_cool_75.dat
 input_spectrum=$CWD${data_folder}stellar_spectrum_solar_modern_7949.dat
