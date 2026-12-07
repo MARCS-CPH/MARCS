@@ -1,6 +1,7 @@
 # K2-18: benchmark star column 3 + UV excess below 265 nm (straight line (constant below 265 nm)); Lyman-alpha not included
 # excess at Earth [erg/s/cm2/A] = 1.70e-17, constant below 265 nm; level of the other fits at 265 nm, not a free fit
-1.24978000e+03 7.05528209e+01
+# First grid point (1249.78 A) is zero: the CH4, H2O and CO2 opacity files start at 125.0 nm, so light there would pass unattenuated.
+1.24978000e+03 0.00000000e+00
 1.25062000e+03 7.05528209e+01
 1.25145000e+03 7.05528209e+01
 1.25229000e+03 7.05528209e+01
