@@ -11189,7 +11189,10 @@ C PRELIM
       Pstar(1) = (C*(1-EX))*
      & (delta_omega/h_irrad) *bstar
       PSTARBND = ABS(Pstar(1))
-      P(1)=P(1)*(1.+C*EX)*(1.-delta_omega) + Pstar(1)
+C The beam already enters through FORMAL's top boundary, so keep it
+C out of this correction (it was counted twice); PSTARBND=0 zeroes Pstar.
+      P(1)=P(1)*(1.+C*EX)*(1.-delta_omega)
+      PSTARBND=0.
       end if
 C
 C ACCUMULATE INHOMOGENOUS TERMS
@@ -11217,17 +11220,18 @@ C [0, boundary magnitude] at every stage this array is touched.
        Pstar(JTAU) = MAX(0.0D0, MIN(Pstar(JTAU), PSTARBND))
       end if
       end if
-C BACKSUBSTITUTE
+C BACKSUBSTITUTE (P for every model, not only irradiated ones)
       P(JTAU)=P(JTAU)/SP2(JTAU)
+      DO 140 K=1,JTAU1
+140   P(JTAU-K)=(P(JTAU-K)-SP3(JTAU-K)*P(JTAU-K+1))
+     >/MAX(SP2(JTAU-K),1.0D-10)
       if (irrin>0) then
       Pstar(jtau)=Pstar(jtau)/SP2(JTAU)
       Pstar(jtau)=MAX(0.0D0, MIN(Pstar(jtau), PSTARBND))
-      DO 140 K=1,JTAU1
+      DO 1401 K=1,JTAU1
       Pstar(JTAU-K)=(Pstar(JTAU-K)
      & -SP3(JTAU-K)*Pstar(JTAU-K+1))/MAX(SP2(JTAU-K),1.0D-10)
-      Pstar(JTAU-K)=MAX(0.0D0, MIN(Pstar(JTAU-K), PSTARBND))
-140   P(JTAU-K)=(P(JTAU-K)-SP3(JTAU-K)*P(JTAU-K+1))
-     >/MAX(SP2(JTAU-K),1.0D-10)
+1401  Pstar(JTAU-K)=MAX(0.0D0, MIN(Pstar(JTAU-K), PSTARBND))
       end if
 C BACKSUBSTITUTE PSTAR
 C
