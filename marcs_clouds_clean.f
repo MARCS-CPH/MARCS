@@ -9333,6 +9333,12 @@ C CALCULATE OPACITY DERIVATIVES AT CONSTANT GAS PRESSURE
         ST(K)=log(ST(K)/S(K))*S(K)/T(K)
         XPE(K)=log(XPE(K)/X(K))*X(K)/PE(K)
         SPE(K)=log(SPE(K)/S(K))*S(K)/PE(K)
+C PEGUARD: tiny Pe (cold models) makes the log ratio pure roundoff;
+C /PE then gives ~1e50 and NaNs the T matrix (same guard as ROSSPE).
+        IF (PE(K).LT.1.0D-20) THEN
+          XPE(K)=0.D0
+          SPE(K)=0.D0
+        END IF
         DLNX(K)=XT(K)*(TT(K)/2.3)/X(K)
 131   CONTINUE
 C
@@ -11743,6 +11749,12 @@ C CALCULATE OPACITY DERIVATIVES AT CONSTANT GAS PRESSURE
         ST(K)=log(ST(K)/S(K))*S(K)/T(K)
         XPE(K)=log(XPE(K)/X(K))*X(K)/PE(K)
         SPE(K)=log(SPE(K)/S(K))*S(K)/PE(K)
+C PEGUARD: tiny Pe (cold models) makes the log ratio pure roundoff;
+C /PE then gives ~1e50 and NaNs the T matrix (same guard as ROSSPE).
+        IF (PE(K).LT.1.0D-20) THEN
+          XPE(K)=0.D0
+          SPE(K)=0.D0
+        END IF
         DLNX(K)=XT(K)*(TT(K)/2.3)/X(K)
 131   CONTINUE
 C TIME
