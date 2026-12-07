@@ -1,6 +1,7 @@
 # K2-18: MARCS benchmark star spectrum (column 3) + linear UV excess below 260 nm fitted to HST G230L
 # excess at Earth [erg/s/cm2/A] = max(0, 1.2036e-17 + 1.4454e-20*(wl[A]-2300)), wl<2600 A
-1.24978000e+03 6.14340000e-09
+# First grid point (1249.78 A) is zero: the CH4, H2O and CO2 opacity files start at 125.0 nm, so light there would pass unattenuated.
+1.24978000e+03 0.00000000e+00
 1.25062000e+03 6.22900000e-09
 1.25145000e+03 6.36730000e-09
 1.25229000e+03 6.41870000e-09
