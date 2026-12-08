@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=K2_dms_rate
-#SBATCH --time=07:00:00
+#SBATCH --time=12:00:00
 #SBATCH --partition=astro2_short
 #SBATCH --exclusive
 #SBATCH --nodes=1
