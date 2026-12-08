@@ -10,12 +10,14 @@
 #SBATCH --mail-type=NONE
 
 # K2-18b z200, DMS comparison, case "dms_rate".
-# DMS comes from reaction 455 (C5H10O2S -> CH3SCH3 + CH2CHCOO + H, 6.246e-07 s-1) in M. Hundrup's network.
+# DMS comes from the reaction C5H10O2S -> CH3SCH3, 6.246e-07 s-1 (rate of M. Hundrup's reaction 455, DMS only as products).
+# Chemistry: our K2-18b v5 network (same as dms_flux) with only that one reaction replaced.
+# The C5H10O2S (DMSP) reservoir is fixed at 0.5e-8 in every layer (INITAB floor -1), so DMSP shows no change.
 # Work in progress: this script has not been run as committed.
 #
 # Build once, from the repository root (needs the GGchem and xsec setup in README.md):
 #   cp krome/options.log /tmp/krome_options.log.$USER
-#   (cd krome && yes '' | ./krome -n networks/non_eq/full_network_v6_airsea_updated.dat -project=k2_dms_rate -options=options_photochem)
+#   (cd krome && yes '' | ./krome -n networks/non_eq/full_DMS_network_full_photo_k2v5_dmsrate.dat -project=k2_dms_rate -options=options_photochem)
 #   cp /tmp/krome_options.log.$USER krome/options.log
 #   rm -f marcs.o && make KROME_BUILD=krome/build_k2_dms_rate EXEC=marcs_k2_dms_rate
 # Submit from the repository root:
