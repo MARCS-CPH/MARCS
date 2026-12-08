@@ -1,0 +1,100 @@
+#!/bin/bash
+#SBATCH --job-name=K2_dms_rate_dmds
+#SBATCH --time=12:00:00
+#SBATCH --partition=astro2_short
+#SBATCH --exclusive
+#SBATCH --nodes=1
+#SBATCH --mem=0
+#SBATCH --ntasks-per-node=1
+#SBATCH --cpus-per-task=1
+#SBATCH --mail-type=NONE
+
+# K2-18b z200, DMS comparison, case "dms_rate".
+# DMS comes from the reaction C5H10O2S -> CH3SCH3, 6.246e-07 s-1 (rate of M. Hundrup's reaction 455, DMS only as products).
+# Chemistry: our K2-18b v5 network (same as dms_flux) with only that one reaction replaced.
+# Case "dms_rate_dmds": as dms_rate_ch3s, plus DMDS (CH3SSCH3): photolysis to 2 CH3S (Mainz cross sections, quantum yield 1 assumed),
+# 2 CH3S -> DMDS at 4e-11 and its detailed-balance decomposition. Needs krome_leiden_xsecs/CH3SSCH3__CH3S_CH3S.dat (outside git).
+# The C5H10O2S (DMSP) reservoir is fixed at 0.5e-8 in every layer (INITAB floor -1), so DMSP shows no change.
+# Work in progress: this script has not been run as committed.
+#
+# Build once, from the repository root (needs the GGchem and xsec setup in README.md):
+#   cp krome/options.log /tmp/krome_options.log.$USER
+#   (cd krome && yes '' | ./krome -n networks/non_eq/full_DMS_network_full_photo_k2v5_dmsrate_ch3s_dmds.dat -project=k2_dms_rate_dmds -options=options_photochem)
+#   cp /tmp/krome_options.log.$USER krome/options.log
+#   rm -f marcs.o && make KROME_BUILD=krome/build_k2_dms_rate_dmds EXEC=marcs_k2_dms_rate_dmds
+# Submit from the repository root:
+#   sbatch execute_scripts/runmarcs_k2_18b_dms_rate
+
+module load astro gdb
+CWD=$(pwd)
+TMPDIR=$(mktemp -p /dev/shm/ -u)
+
+model_dir=$CWD/developing_models/K2_18b_dms_rate_dmds
+in_dir=${model_dir}/input_files/
+out_dir=${model_dir}/output/
+exe=marcs_k2_dms_rate_dmds
+krome_build=$CWD/krome/build_k2_dms_rate_dmds
+# restart radiation field (22 MB, 74 layers x 7949 bins), kept outside git
+flux_rad=/groups/astro/tbalduin/marcs_restart_files/K2_18b_dms_noneq_flux_rad_uvfit260.dat
+
+for f in $CWD/$exe $CWD/GGchem/src16/ggchem16 $krome_build/info.log $flux_rad; do
+  [ -e "$f" ] || { echo "missing: $f (see the build notes at the top of this script)"; exit 1; }
+done
+
+mkdir -p ${out_dir}
+cp "$0" ${out_dir}
+mkdir $TMPDIR
+mkdir $TMPDIR/data/
+
+input_parameters=${model_dir}/marcs_K2_18b_dms_rate_dmds.input
+input_elabund=$CWD/data/elabund_K2_18b_CNOS_z200.dat
+input_opac=$CWD/data/mol_names_K2_75_DMS.dat
+input_spectrum=$CWD/data/stellar_spectrum_K2_18_uvfit260_7949.dat
+input_jonabs=$CWD/data/jonabs.dat
+
+cp $input_parameters  $TMPDIR/mxms7.input
+cp $input_elabund $TMPDIR/data/elabund.dat
+cp $input_opac $TMPDIR/data/mol_names.dat
+cp $input_spectrum $TMPDIR/data/stellar_spectrum.dat
+cp $input_jonabs $TMPDIR/data/jonabs.dat
+cp ${in_dir}noneq_init_abund.dat $TMPDIR/data/noneq_init_abund.dat
+cp ${in_dir}marcs_output.arciv $TMPDIR/arcivaaa.dat
+cp ${in_dir}marcs2ggchem.in $TMPDIR/marcs2ggchem_template.in
+
+cp $CWD/GGchem/marcs2gg_partpp.dat $TMPDIR
+cp -r $CWD/data/abinit_abmarcs.dat $TMPDIR/data
+cp -r $CWD/data/dispol_* $TMPDIR/data
+cp -r $CWD/data/DustChem* $TMPDIR/data
+cp -r $CWD/data/nasa9.dat $TMPDIR/data
+
+cp $CWD/*.inc $TMPDIR/
+cp $CWD/$exe $TMPDIR/$exe
+
+cp $krome_build/*.dat $TMPDIR/
+cp -r $CWD/krome/ $TMPDIR/
+mkdir -p $TMPDIR/krome/MARCS_build
+cp $krome_build/info.log $TMPDIR/krome/MARCS_build/info.log
+cp -r $CWD/GGchem $TMPDIR/
+cp $flux_rad $TMPDIR/noneq_flux_rad.dat
+# no surface flux in this case: drop any stray file picked up from the checkout
+rm -f $TMPDIR/noneq_surface_flux.dat $TMPDIR/surface_flux.dat
+
+cd $TMPDIR
+cp $input_parameters ${out_dir}
+cp data/noneq_init_abund.dat ${out_dir}
+
+./$exe
+MARCS_EXIT=$?
+
+if [ -f arcivaab.dat ]; then cp arcivaab.dat ${out_dir}marcs_output.arciv; fi
+if [ -f mxmodel.dat ]; then cp mxmodel.dat ${out_dir}marcs_output.dat; fi
+if [ -f marcs_debug.log ]; then cp marcs_debug.log $(dirname ${out_dir}marcs_output.dat)/; fi
+for f in marcs2ggchem.in ggchem_out.txt spectrum.dat full_output.dat noneq_full_output.dat \
+         noneq_final_output.dat noneq_flux_rad.dat noneq_expansion.dat KROME_ERROR_REPORT; do
+  if [ -f "$TMPDIR/$f" ]; then cp $TMPDIR/$f ${out_dir}; fi
+done
+cp $CWD/slurm-$SLURM_JOB_ID.out ${out_dir} 2>/dev/null
+
+rm -rf $TMPDIR
+echo "marcs exited with status $MARCS_EXIT"
+exit $MARCS_EXIT
