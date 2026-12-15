@@ -27,6 +27,11 @@ Here is a little checklist:
     (For now this assumes running on the Copenhagen HPC, where every current user has access to
     those paths -- this repository is not yet set up for use outside that environment. Making
     this data publicly downloadable is a planned future improvement.)
+    Photolysis data fix (2026-11-18): CH4 -> CH + H2 + H and DMS -> CH3S + CH3 had wavelengths in
+    Angstrom instead of nm (10x too low photon energies), and NO2 -> NO + O had no data above
+    198 nm. krome_leiden_xsecs, build_earth and build_earth_wnos1 were corrected, and the NONEQ=1
+    PHOTO=1 models in benchmark_models/modern_earth and developing_models/ were rerun with them.
+    Older KROME builds and any outputs made before this date still carry the old tables.
   - marcs.input in the **input_files** directory (make sure to align all the input parameters correctly, for example have equal signs be aligned etc.)
         - in addition if you do not want non equilibrium chemistry to be calculated set NONEQ to zero (maybe a good idea for the first test run)
   - runmarcs file in the **execute_scripts** directory (make sure all the output you want is comment out/in)
