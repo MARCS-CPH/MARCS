@@ -14623,8 +14623,14 @@ C output, just a different proportional quantity) when only LATENT is.
         do k=1,ntau
           cond_strength(k) = sum(abs(sedflux_in(k,:)))
         enddo
+C CLOUDS-only runs never set virga_frac_clouds (stayed 0 = no cloud
+C opacity); mmr_c_in is always read, so ramp from it here too.
+      else if (clouds.eq.1) then
+        do k=1,ntau
+          cond_strength(k) = sum(mmr_c_in(k,:))
+        enddo
       endif
-      if (cndnsa.eq.1 .or. latent.eq.1) then
+      if (cndnsa.eq.1 .or. latent.eq.1 .or. clouds.eq.1) then
       cond_strength_max = maxval(cond_strength)
       iterations_remaining = itmax_outer - it_outer + 1
       warn_truncated = .false.
