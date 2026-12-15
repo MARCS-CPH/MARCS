@@ -25,11 +25,11 @@ def lognormal(N, rg, sig, r_array):
     # N and rg are shape (nz, ncond), sig is a scalar, and r_array is shape (nbins,)
     # want final output to be shape (nz, cond, nbins) so that we can integrate over
     # the size distribution for each layer and then the condensate species separately
-    prefactor = N[:,np.newaxis] / (r_array[np.newaxis, np.newaxis, :] * np.log(sig) * np.sqrt(2 * np.pi))
+    prefactor = N[:,:,np.newaxis] / (r_array[np.newaxis, np.newaxis, :] * np.log(sig) * np.sqrt(2 * np.pi))
     # N is already 0 wherever rg==0 (cloud-free layers), so this placeholder
     # never reaches the output -- it just avoids a literal divide-by-zero.
     rg_safe = np.where(rg > 0, rg, 1.0)
-    exponent = - (np.log(r_array[np.newaxis, np.newaxis, :] / rg_safe[:,np.newaxis]) / (np.sqrt(2) * np.log(sig)))**2
+    exponent = - (np.log(r_array[np.newaxis, np.newaxis, :] / rg_safe[:,:,np.newaxis]) / (np.sqrt(2) * np.log(sig)))**2
     distribution = prefactor * np.exp(exponent)
     return distribution
 
@@ -162,7 +162,16 @@ def run_virga(input_dir='.', mieff_dir=None, mie_data_dir=None, fsed=None):
 
     a.gravity(gravity=gravity_cgs, gravity_unit=u.Unit('cm/(s**2)'))
 
-    a.ptk(df=profile)
+    # $MARCS_VIRGA_KZZ=am: Ackerman & Marley (2001) eq. 5 K_zz from chf =
+    # sigma*Teff^4 ($MARCS_VIRGA_TEFF), L = max(0.1, lapse ratio)*H.
+    if os.environ.get('MARCS_VIRGA_KZZ', 'marcs').lower() == 'am':
+        teff_am = float(os.environ['MARCS_VIRGA_TEFF'])
+        chf = np.full_like(P, 5.670374419e-5 * teff_am**4)
+        a.ptk(df=pd.DataFrame({'pressure': P, 'temperature': T,
+                               'chf': chf}), latent_heat=True)
+        print(f'virga2marcs: A&M K_zz, chf=sigma*{teff_am}^4')
+    else:
+        a.ptk(df=profile)
 
     all_out = jdi.compute(a, as_dict=True,
                         directory=mieff_dir, ext_mmr=ext_mmr)
@@ -179,6 +188,10 @@ def run_virga(input_dir='.', mieff_dir=None, mie_data_dir=None, fsed=None):
     rg = np.zeros((n_layers, len(molecules)))
     mmr_c_all = np.zeros((n_layers, len(molecules)))
     mmr_t_all = np.zeros((n_layers, len(molecules)))
+    sig = all_out['scalar_inputs']['sig']  # geometric standard deviation (scalar)
+    # rg is the lognormal median radius, so <r^3> = rg^3*exp(4.5 ln^2 sig);
+    # same factor as virga's own column density (justdoit.py, exp(-9*lnsig2)).
+    r3_moment = np.exp(4.5*np.log(sig)**2)
     for i, igas in enumerate(molecules):
         mass_igas = Formula(igas).mass                      #amu
         cgs_mass_H = Formula("H").mass*u.u.to(u.g)          #g
@@ -193,7 +206,7 @@ def run_virga(input_dir='.', mieff_dir=None, mie_data_dir=None, fsed=None):
         for j in range(n_layers):
             pp[j][i] = (mean_molecular_weight/mass_igas) * P[j]*1e6 * (mmr_tot[j] - mmr_c[j])         #dyn/cm^2
             if rg[j][i] > 0:
-                n_c[j][i] = (3*mmr_c[j]*mean_molecular_weight*cgs_mass_H*(P[j]*1e6))/(4*np.pi*rg[j][i]**3*rho_p*k_B*T[j])   #number density
+                n_c[j][i] = (3*mmr_c[j]*mean_molecular_weight*cgs_mass_H*(P[j]*1e6))/(4*np.pi*rg[j][i]**3*r3_moment*rho_p*k_B*T[j])   #number density
 
     # Diagnostic side-product only -- marcs.f does not read this file.
     particle_props_path = f'{input_dir}/virga_particle_props.dat'
@@ -219,8 +232,6 @@ def run_virga(input_dir='.', mieff_dir=None, mie_data_dir=None, fsed=None):
 
         Qabs_all[i, :, :] = Qabs
         Qsca_all[i, :, :] = Qsca
-
-    sig = list(all_out['scalar_inputs'].values())[2]  # Geometric standard deviation, is a scalar
 
     distribution = lognormal(n_c, rg, sig, mie_radii_cm)
     k_abs, k_sca = lognormal_abs_sca_sum_matrix(mie_radii_cm, distribution, Qabs_all, Qsca_all)

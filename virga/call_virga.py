@@ -47,3 +47,15 @@ if __name__ == '__main__':
               mieff_dir=f'{VIRGA_MARCS_REPO}/virga/',
               mie_data_dir=MIE_DATA_DIR,
               fsed=FSED)
+    # keep every call: input profile, particle props, condensate/vapour mmr and sedimentation flux
+    hist = os.environ.get('MARCS_VIRGA_HIST')
+    if hist:
+        import shutil
+        it = int(os.environ.get('MARCS_VIRGA_IT', '0'))
+        for name in ('marcs2virga.dat', 'virga_particle_props.dat'):
+            shutil.copy(name, f'{hist}/it{it:03d}_{name}')
+        with open('virga_output.dat') as fin, open(f'{hist}/it{it:03d}_virga_mmr.dat', 'w') as fout:
+            for line in fin:
+                if 'Begin CLOUDS' in line:
+                    break
+                fout.write(line)

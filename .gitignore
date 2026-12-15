@@ -44,3 +44,7 @@ slurm-*.out
 /elabund.dat
 /mxms7.input
 /queue.txt
+
+# --- Developing models: commit inputs and reference/, never the
+# output/ a run writes into.
+/developing_models/**/output/
