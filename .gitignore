@@ -48,3 +48,10 @@ slurm-*.out
 # --- Developing models: commit inputs and reference/, never the
 # output/ a run writes into.
 /developing_models/**/output/
+
+# --- Old K2-18b VIRGA benchmarks, removed from git 2026-12-15 and kept
+# on disk; replaced by developing_models/k2_18b_z200.
+/benchmark_models/k2_18b_virga/
+/benchmark_models/k2_18b_virga_cloudfree/
+/benchmark_models/k2_18b_virga_frozencloud/
+/benchmark_models/k2_18b_virga_frozencloud_fullstrength/
