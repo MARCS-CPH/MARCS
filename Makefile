@@ -3,6 +3,7 @@
 #  make KROME_BUILD=krome/build_v6_DMS EXEC=marcs_v6_DMS
 KROME_BUILD ?= krome/MARCS_build
 EXEC ?= marcs
+SRC ?= marcs.f
 VPATH = ./$(KROME_BUILD)
 
 #default compiler executables (can be overridden via environment variables)
@@ -191,7 +192,7 @@ clean:
 	$(fc) $(switch) $(nowarn) -c $^ -o $@
 
 #Special rule for marcs
-marcs.o:marcs.f parameter.inc noneq_parameter.inc $(objs)
+marcs.o:$(SRC) parameter.inc noneq_parameter.inc $(objs)
 	$(fc) -save $(switch) $(nowarn) -c $< -o $@
 
 #rule for c

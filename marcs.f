@@ -105,10 +105,17 @@ C this common just shares the values through to there.
       common /onemor_it/ onemor
       integer :: force_abund_next
       common /force_abund/ force_abund_next
+C GUARD_STOP (2026-11-27): own small COMMON, not added to the already
+C widely-shared /CPF/ -- SOLVE sets this instead of calling exit(3)
+C directly, so archiv/listmo still run and full_output.dat still gets
+C written before the program actually exits.
+      logical :: guard_forced_stop
+      common /guard_stop/ guard_forced_stop
 C
 
 ! Initiation
       onemor = 0
+      guard_forced_stop = .false.
       force_abund_next = 0
       larciv = 0
       call gettime(0)
@@ -212,6 +219,9 @@ C
         endif
         if(itstop .and. onemor.eq.1) quit=.true.
         if(itstop) onemor=1
+C GUARD_STOP (2026-11-27): the state is already bad -- skip the
+C "one more iteration to confirm convergence" dance and quit now.
+        if(guard_forced_stop) quit=.true.
         if(quit) exit
       end do
       
@@ -235,6 +245,12 @@ C
       if(it.gt.itmax) then
         print *, 'WARNING: Maximum number of iterations reached'
       end if
+      if (guard_forced_stop) then
+        print *, 'WARNING: stopped early after repeated Newton'//
+     >    ' rejections -- NOT a converged model. Output reflects'//
+     >    ' the last state reached before the stall.'
+        call exit(3)
+      end if
 
       stop
       end
@@ -242,6 +258,7 @@ C
 C
       SUBROUTINE ABSKO(NEWT,NT,TSKAL,PESKAL,ISETA,J,ABSK,SPRID,nlayer)
       implicit real*8 (a-h,o-z)
+      integer :: KOMPDBG1, KOMPDBG2
 C
 C        THE ROUTINE ADMINISTERS THE COMPUTATION OF ABSORPTION
 C        COEFFICIENTS. IT CALLS THE ROUTINES, GIVING THE PROPER THERMO-
@@ -368,8 +385,17 @@ C
         CALL DETABS(J,0,NTP,IOUTR,NTP)
       else 
         CALL DETABS(J,0,NTP,IOUTR,nlayer)
-      end if     
-        
+      end if
+
+C NAN-GUARD (2026-11-22): pragmatic circuit-breaker, not a root-cause
+C fix -- whatever opacity component comes back NaN here (seen at the
+C K2-18b top boundary even after flooring PE) gets treated as a zero
+C contribution instead of corrupting every other layer/wavelength via
+C the shared AFAK/FAKTP cache.
+      DO 97810 KOMPDBG1=1,NKOMP
+        IF (FAKT(KOMPDBG1).NE.FAKT(KOMPDBG1) .OR.
+     &    ABS(FAKT(KOMPDBG1)).GT.1.0D30) FAKT(KOMPDBG1)=0.D0
+97810 CONTINUE
 C
 C        WE STORE THE FAKT ARRAY, MADE IN JON-DETABS IN LONGER ARRAYS NAMELY
 C                  IN AFAK FOR TEMPERATURE-INDEPENDENT COMPONENTS
@@ -499,8 +525,14 @@ C        DONE IN DETABS.
             CALL DETABS(J,JP,NTP,IOUTR,NTP)
       else 
             CALL DETABS(J,JP,NTP,IOUTR,nlayer)
-      end if 
-      
+      end if
+
+C NAN-GUARD (2026-11-22): see the matching note at the other DETABS
+C call site above.
+      DO 97811 KOMPDBG2=1,NKOMP
+        IF (FAKT(KOMPDBG2).NE.FAKT(KOMPDBG2) .OR.
+     &    ABS(FAKT(KOMPDBG2)).GT.1.0D30) FAKT(KOMPDBG2)=0.D0
+97811 CONTINUE
 C
       IF(J.LE.0)GO TO 25
    24 ABSK(NTP)=SUMABS
@@ -7179,7 +7211,7 @@ C READ OLD STATE FROM unit 16
       READ(16,*) (B(IK),IK=IST+1,IST+NTAU)
 
 100   CONTINUE
-      
+
       MINTAU=10.*NDP+1
       MAXTAU=10.*NDP+NTAU
       DO 104 IK=MINTAU,MAXTAU
@@ -7768,7 +7800,8 @@ C INTEGRATE PRESSURE EQUATION
         end if
 C
 C SCALE DD AND VV
-      DO 120 K=NOCONV,NTAU
+C NOCONV0: floor start at 2 (K=1 has no K-1) so NOCONV=0 is safe.
+      DO 120 K=MAX(NOCONV,2),NTAU
       KL=K
       IF(FFC(K).EQ.0.) GO TO 120
       TMEAN=.5*(TT(K)+TT(K-1))
@@ -8642,6 +8675,18 @@ C*NEW PDS MEMBER FOLLOWS
 C*
       SUBROUTINE SOLVE(NEW)
       implicit real*8 (a-h,o-z)
+C TDWORK_FIX (2026-11-26): TDWORK/TCMXPRV (the KORT=4/5/6 damping
+C ceiling) only seeds on IT.EQ.1, but that seed sits behind the same
+C ".AND. .NOT. t_bad" guard added to protect it from corruption
+C (6e877a6). An iteration-1 Newton rejection -- common on a cold or
+C extreme-PE restart -- skips the seed entirely, leaving TDWORK at its
+C zero-init default; 1.2*0 is a fixed point, so every later wanted
+C correction clamps to 0.0 for the rest of the run. Seed once, the
+C first time this block is actually reached, regardless of IT.
+      logical, save :: tdwork_seeded = .false.
+      real*8 :: t_damp_bound
+      logical :: guard_forced_stop
+      common /guard_stop/ guard_forced_stop
 C
 C SOLVE PERFORMS ONE NEWTON-RAPSON ITERATION ON THE MODELATMOSPHERE PROB
 C INCLUDING LOCAL CONVECTION.THE STATE OF THE ATMOSPHERE IS DESCRIBED BY
@@ -8705,14 +8750,14 @@ C when latent=1 -- see OSTABLOOK for how these commons are filled.
      >    cond_T_hi_phase(nr_cond,n_phase_max)
       real*8 :: sedflux_in(ndp,nr_cond)
       common /latent_sedflux/ sedflux_in
-      common /virga_ramp/ virgaramp, virgaramp_min, virga_ramp_it,
-     >   cond_strength(ndp), ramp_length(ndp), virga_frac(ndp)
-      integer :: virgaramp, virgaramp_min, virga_ramp_it, ramp_length
-      real*8 :: cond_strength, virga_frac
       integer :: force_abund_next
       common /force_abund/ force_abund_next
       real*8 :: FFL(ndp), L_cond
       integer :: i_cond, j_phase
+C Ceiling removal per layer [cm-2 s-1]; cond_lat_src 1 = noneq owns it
+      real*8 :: cond_col(ndp,nr_cond), h_lat(ndp), h_above
+      integer :: cond_lat_src(nr_cond)
+      common /cond_rain/ cond_col, cond_lat_src
       integer :: nchk
       logical :: t_bad
       real*8 :: tpe_incr
@@ -8775,6 +8820,9 @@ C GRAV=SURFACE GRAVITY, TEFF=EFFECTIVE TEMPERATURE, FLUX=STEFAN*TEFF**4/
       integer i_mu
       COMMON /CVAAGL/XL,W,NLAM
       COMMON /CSTYR/MIHAL,NOCONV /DEBUG/KDEBUG
+C MIHAL_GUARD: TAU above which radiative equilibrium (K<=MIHAL) is
+C too deep -- flux constancy belongs there instead.
+      real*8, parameter :: tau_thick_warn = 1.d0
       COMMON /MIXC/PALFA,PBETA,PNY,PY /CVFIX/VFIX
       COMMON /CG/GRAV,KONSG /CTEFF/TEFF,FLUX
       COMMON /CMETPE/ PPEL(NDP), METPE
@@ -8932,6 +8980,32 @@ C
      & ' solve: increase nrays in parameter.inc'
       IF (mmu_pp.GT.6) STOP ' solve: increase dimension to mmu_pp'
       ITER=ITER+1
+C MIHAL_GUARD: catch common MIHAL/NOCONV misconfigs, checked once.
+      IF (ITER.EQ.1) THEN
+        IF (MIHAL.GE.NTAU) THEN
+          WRITE(*,9821) MIHAL,NTAU
+9821      FORMAT('MIHAL_GUARD: MIHAL=',I4,' >= NTAU=',I4,' -- every',
+     &      ' layer uses radiative equilibrium, flux constancy is',
+     &      ' never reached.')
+        ENDIF
+        IF (NOCONV.NE.MIHAL) THEN
+          WRITE(*,9822) NOCONV,MIHAL
+9822      FORMAT('MIHAL_GUARD WARNING: NOCONV=',I4,' does not match',
+     &      ' MIHAL=',I4,' -- these are normally set equal (no-',
+     &      'convection and radiative-equilibrium should end at the',
+     &      ' same layer). Check this is intentional.')
+        ENDIF
+        IF (MIHAL.GE.1 .AND. MIHAL.LE.NTAU) THEN
+          IF (TAU(MIHAL).GT.tau_thick_warn) THEN
+            WRITE(*,9823) MIHAL,TAU(MIHAL),tau_thick_warn
+9823        FORMAT('MIHAL_GUARD WARNING: radiative equilibrium is',
+     &        ' used up to K=MIHAL=',I4,' where TAU=',1PE10.3,
+     &        ', above the optically-thick guard TAU=',1PE10.3,
+     &        '. Flux constancy should normally be used this deep;',
+     &        ' expect convergence trouble at the switch boundary.')
+          ENDIF
+        ENDIF
+      ENDIF
       INORD=IEDIT+10*IVERS
       FNORD=.1*INORD
 C
@@ -9240,7 +9314,9 @@ C separate, independently-motivated numerical fix (Gauss-Jordan
 C elimination of column NTAU so every other row stays consistent with
 C the anchor) that applies regardless of how/where the anchor is set
 C here, and fixes a real dilution bug documented in its own comment.
-      IF (K.GT.MIHAL) GO TO 145
+C MIHAL0: K=1 has no K-1 (flux-constancy needs XK(K-1)), so force
+C K=1 radiative regardless of MIHAL -- keeps MIHAL=0 safe.
+      IF (K.GT.MAX(MIHAL,1)) GO TO 145
 C
 C RADIATIVE EQUILIBRIUM
       Y=-WLSTEP(J)*X(K)
@@ -9356,7 +9432,7 @@ C The direct beam is a floor: XJ is too low where the column is thin.
       DO 155 L=1,NTAU
 155   Y=Y+TTT(K,L)
       IF(PFD) WRITE(7,151) K,Y,(TTT(K,L),L=1,NTAU)
-      IF(K.LE.MIHAL.AND.Y.LE.0.)TTT(K,K)=TTT(K,K)-Y
+      IF(K.LE.MAX(MIHAL,1).AND.Y.LE.0.)TTT(K,K)=TTT(K,K)-Y
   154 CONTINUE
 151   FORMAT(' TTT='/(I3,E11.4,4(/10E11.4)))
 156   CONTINUE
@@ -9442,6 +9518,7 @@ C picked by which [Tmin,Tmax] window T(k) falls in (see OSTABLOOK/
 C init_thermo). Left at 0 where latent=0 or no phase matches.
       FFL = 0.d0
       if (latent.eq.1) then
+        h_lat = 0.d0
         do k=1,ntau
           do i_cond=1,nr_cond
             do j_phase=1,cond_n_phases(i_cond)
@@ -9450,13 +9527,29 @@ C init_thermo). Left at 0 where latent=0 or no phase matches.
                 L_cond = (cond_heatf_gas(i_cond)
      >            - cond_heatf_phase(i_cond,j_phase))
      >            / cond_molmass_gas(i_cond) * 1.d7
-                FFL(k) = FFL(k)
-     >            + virga_frac(k) * L_cond * sedflux_in(k,i_cond)
+C noneq-owned: heat released in layer k [erg/cm2/s], same water as D1
+                if (ivirga_on.eq.1 .and. cond_lat_src(i_cond).eq.1)
+     >            then
+                  h_lat(k) = h_lat(k) + L_cond * cond_col(k,i_cond)
+     >              * cond_molmass_gas(i_cond) / 6.02214076d23
+                else
+                  FFL(k) = FFL(k)
+     >              + L_cond * sedflux_in(k,i_cond)
+                endif
                 exit
               endif
             enddo
           enddo
         enddo
+C Upward latent flux at k carries the heat of all layers above k, plus
+C half of layer k; at the bottom it equals the column total.
+        h_above = 0.d0
+        do k=1,ntau
+          FFL(k) = FFL(k) + h_above + 0.5d0*h_lat(k)
+          h_above = h_above + h_lat(k)
+        enddo
+C FLUX and FFC are in F/pi units; bring FFL [erg/cm2/s] to match.
+        FFL = FFL/PI
         if (it.eq.1) then
           open(unit=255, file='ffl_diag.dat', status='replace')
         else
@@ -9464,10 +9557,9 @@ C init_thermo). Left at 0 where latent=0 or no phase matches.
      >      position='append')
         endif
         write(255,*) 'iteration ', it
-        write(255,*) 'layer  TT[K]  FFC[erg/cm2/s]  FFL[erg/cm2/s]',
-     >    '  virga_frac'
+        write(255,*) 'layer  TT[K]  FFC[F/pi]  FFL[F/pi]'
         do k=1,ntau
-          write(255,*) k, TT(k), FFC(k), FFL(k), virga_frac(k)
+          write(255,*) k, TT(k), FFC(k), FFL(k)
         enddo
         close(255)
       endif
@@ -9678,7 +9770,7 @@ CC    PEPR=PEPT=1.  PEP=-1.
 C
 C TEMPERATURE
 CC    TTT IS ALREADY INITIATED
-      IF(K.GT.MIHAL) GO TO 261
+      IF(K.GT.MAX(MIHAL,1)) GO TO 261
 C STRMGREN CONDITION
       RT(K)=RT(K)+(FFC(K+1)-FFC(K))
       if (latent.eq.1) RT(K)=RT(K)+(FFL(K+1)-FFL(K))
@@ -9838,7 +9930,7 @@ C CONVECTIVE FLUX
       TTT(I,J)=TTT(I,J)-FCT(I,J)
       TPE(I,J)=TPE(I,J)-FCPE(I,J)
 361   CONTINUE
-      IF(I.GT.MIHAL) GO TO 360
+      IF(I.GT.MAX(MIHAL,1)) GO TO 360
       RT(I)=RT(I)+RFC(I+1)
       DO 362 J=1,NTAU
       TTT(I,J)=TTT(I,J)+FCT(I+1,J)
@@ -9938,6 +10030,26 @@ C absolute limits, so planets and stars are treated alike.
       gd_k(:) = 0
       do nchk=1,ntau
         gd_c(1)=T(nchk)
+C T gets damped by the KORT=4/5/6 ratchet before it's actually
+C applied, so judge these checks (ratio below, non-positive-T check
+C further down) against the value that will really reach TT(k) --
+C same clamp bound the ratchet computes -- not the raw pre-damping
+C solve. A huge raw T(nchk) that would be clamped down to a safe step
+C shouldn't zero out the whole correction set.
+        if (gd_c(1).eq.gd_c(1)) then
+          if ((KORT.EQ.4.AND.IT.GE.4) .OR. KORT.EQ.5) then
+            t_damp_bound = TDIFF
+            if (tdwork_seeded) t_damp_bound = TDWORK
+            gd_c(1) = SIGN(MIN(ABS(gd_c(1)),t_damp_bound),gd_c(1))
+          else if (KORT.EQ.6) then
+            if (tdwork_seeded) then
+              t_damp_bound = MIN(TDWORK,2.D0*TCORPRV,TCORMIN)
+            else
+              t_damp_bound = MIN(TDIFF,1.D3)
+            endif
+            gd_c(1) = SIGN(MIN(ABS(gd_c(1)),t_damp_bound),gd_c(1))
+          endif
+        endif
         gd_s(1)=TT(nchk)
 C Pe can be ~1e-78 at the top, so scale it by Pg (Pe <= Pg always)
         gd_c(2)=PE(nchk)
@@ -9970,8 +10082,9 @@ C FC, V are ~0 in radiative layers: huge steps there are harmless
           endif
         enddo
 C T <= 0 is nonsense; big Pe/Pg steps are handled below (IPRESS, TRYCK)
+C (gd_c(1) is the damping-aware estimate set above, not raw T(nchk))
         if (gd_bk.eq.0) then
-          if (TT(nchk)+T(nchk).le.0.d0) then
+          if (TT(nchk)+gd_c(1).le.0.d0) then
             gd_bk = nchk
             gd_bv = 0
           endif
@@ -10001,7 +10114,16 @@ C ratios are printed only for a rejected correction
      >      ' very wrong with your model parameters'
           write(*,*) n_tbad,' consecutive rejected Newton corrections;',
      >      ' stopping at iteration ',it
-          call exit(3)
+C GUARD_STOP (2026-11-27): set itstop/guard_forced_stop instead of a
+C hard exit(3) here -- that call killed the process before archiv/
+C listmo ever ran, so a guard-stopped run never got a full_output.dat
+C to inspect. This lets the normal end-of-run path (one more "onemor"
+C iteration, then archiv/listmo/stop) run its course; the actual
+C exit(3) now happens at the very end of the program, after output is
+C written, so a guard stop is still distinguishable from a converged
+C run by exit code alone if needed.
+          itstop = .true.
+          guard_forced_stop = .true.
         endif
       else
         n_tbad = 0
@@ -10060,8 +10182,14 @@ C large corrections keep landing on the same layer or move around.
       ENDIF
 C A rejected correction means "unknown", not "zero" -- never let it
 C look converged, and force a fresh chemistry recompute next iteration.
+C GUARD_STOP (2026-11-27): except when the guard has already decided
+C to stop (guard_forced_stop) -- without this exemption, this
+C unconditional reset undid that decision on every single t_bad
+C iteration from then on, so the program never actually left the
+C iteration loop (confirmed: "Too many bad newton guesses" printed
+C repeatedly instead of the program stopping after the first time).
       if (t_bad) then
-        ITSTOP=.FALSE.
+        if (.not. guard_forced_stop) ITSTOP=.FALSE.
         force_abund_next = 1
       endif
 
@@ -10116,8 +10244,11 @@ C WHILE THE SIGN PERSISTS. TDWORK/TCMXPRV PERSIST VIA -save.
         KCMX=I
       end if
 4012  CONTINUE
-      IF (IT.EQ.1) TDWORK=TDIFF
-      IF (IT.EQ.1) TCMXPRV=0.
+      IF (.NOT. tdwork_seeded) THEN
+        TDWORK=TDIFF
+        TCMXPRV=0.
+        tdwork_seeded=.true.
+      ENDIF
       IF (TCMXPRV.NE.0. .AND. TCMXNOW*TCMXPRV.LT.0.) THEN
         TDWORK=MAX(0.5D0*TDWORK,TCONV)
       ELSE
@@ -10141,8 +10272,10 @@ C
      *     ')')
       END IF
       IF (KORT.EQ.6 .AND. .NOT. t_bad) THEN
-      IF(IT.EQ.1) TCORPRV = 1.D3
-      IF(IT.EQ.1) TCORMIN = 1.D3
+C TCORPRV/TCORMIN seeding moved into the shared tdwork_seeded guard
+C below (same bug as TDWORK: literal IT.EQ.1 behind ".AND. .NOT.
+C t_bad" never fires if iteration 1 itself gets rejected, leaving
+C these stuck at their zero-init default forever).
 C NOTE (2026-11-05): .AND. .NOT. t_bad added -- see the matching note
 C on the KORT=4/5 block above. Without this, a single NaN-catch
 C iteration permanently ratchets TCORMIN/TCORPRV to 0 (T(:) is all-
@@ -10160,8 +10293,13 @@ C CEILING FEEDS KORT=6'S OWN RATCHET (PPKK/TCORMIN) UNCHANGED.
       DO 4013 I=2,NTAU
       IF (ABS(T(I)).GT.ABS(TCMXNOW)) TCMXNOW=T(I)
 4013  CONTINUE
-      IF (IT.EQ.1) TDWORK=TDIFF
-      IF (IT.EQ.1) TCMXPRV=0.
+      IF (.NOT. tdwork_seeded) THEN
+        TDWORK=TDIFF
+        TCMXPRV=0.
+        TCORPRV=1.D3
+        TCORMIN=1.D3
+        tdwork_seeded=.true.
+      ENDIF
       IF (TCMXPRV.NE.0. .AND. TCMXNOW*TCMXPRV.LT.0.) THEN
         TDWORK=MAX(0.5D0*TDWORK,TCONV)
       ELSE
@@ -10913,6 +11051,8 @@ C
 C
       SUBROUTINE SOLVE_sph(NEW)
       implicit real*8 (a-h,o-z)
+C TDWORK_FIX (2026-11-26): same fix as SOLVE -- see that routine.
+      logical, save :: tdwork_seeded = .false.
 C
 C SOLVE PERFORMS ONE NEWTON-RAPSON ITERATION ON THE MODELATMOSPHERE PROBLEM
 C INCLUDING LOCAL CONVECTION.THE STATE OF THE ATMOSPHERE IS DESCRIBED BY A
@@ -11668,7 +11808,7 @@ CC    PEPR=PEPT=1.  PEP=-1.
 C
 C TEMPERATURE
 CC    TTT IS ALREADY INITIATED
-      IF(K.GT.MIHAL) GO TO 261
+      IF(K.GT.MAX(MIHAL,1)) GO TO 261
 C STRMGREN CONDITION
       
       RT(K)=RT(K)+(FFC(K+1)-FFC(K))
@@ -11818,7 +11958,7 @@ C CONVECTIVE FLUX
       TTT(I,J)=TTT(I,J)-FCT(I,J)
       TPE(I,J)=TPE(I,J)-FCPE(I,J)
 361   CONTINUE
-      IF(I.GT.MIHAL) GO TO 360
+      IF(I.GT.MAX(MIHAL,1)) GO TO 360
       RT(I)=RT(I)+RFC(I+1)
       DO 362 J=1,NTAU
       TTT(I,J)=TTT(I,J)+FCT(I+1,J)
@@ -11961,8 +12101,11 @@ C WHILE THE SIGN PERSISTS. TDWORK/TCMXPRV PERSIST VIA -save.
       DO 4012 I=2,NTAU
       IF (ABS(T(I)).GT.ABS(TCMXNOW)) TCMXNOW=T(I)
 4012  CONTINUE
-      IF (IT.EQ.1) TDWORK=TDIFF
-      IF (IT.EQ.1) TCMXPRV=0.
+      IF (.NOT. tdwork_seeded) THEN
+        TDWORK=TDIFF
+        TCMXPRV=0.
+        tdwork_seeded=.true.
+      ENDIF
       IF (TCMXPRV.NE.0. .AND. TCMXNOW*TCMXPRV.LT.0.) THEN
         TDWORK=MAX(0.5D0*TDWORK,TCONV)
       ELSE
@@ -13195,18 +13338,31 @@ C K_zz was implicitly INTEGER (name starts with K); typed real*8 in all 4 routin
 C it_outer/itmax_outer alias /CIT/IT,ITMAX under safe local names --
 C this subroutine's own "it" (below) is an unrelated loop index.
       common /CIT/ it_outer, itmax_outer
-      common /onemor_it/ onemor
-      common /virga_ramp/ virgaramp, virgaramp_min, virga_ramp_it,
-     >   cond_strength(ndp), ramp_length(ndp), virga_frac(ndp)
-      integer :: virgaramp, virgaramp_min, virga_ramp_it,
-     >   ramp_length, it_outer, itmax_outer,
-     >   target_length, iterations_remaining, onemor
-      real*8 :: cond_strength, virga_frac, cond_strength_max
-      logical :: warn_truncated
+      integer :: it_outer, itmax_outer
 
       character(len=50) condensates(nr_cond)
       real*8 :: cond_pp_init(nr_cond)
       integer :: cond_molidx(nr_cond)
+C Condensate registry from virga_condensates.dat, shared with noneq_solve
+C cond_sup_src: VIRGA supply from 0 GGchem, 2 INITAB, 3 noneq solve
+      real*8 :: cond_vmr_bot(nr_cond), cond_mu_bot, virga_mmw
+      integer :: cond_noneq_idx(nr_cond), cond_sup_src(nr_cond)
+      common /cond_reg/ cond_vmr_bot, cond_mu_bot, cond_molidx,
+     >   cond_noneq_idx,
+     >   cond_sup_src
+      common /cond_regc/ condensates
+      real*8 :: cond_col(ndp,nr_cond)
+      integer :: cond_lat_src(nr_cond)
+      common /cond_rain/ cond_col, cond_lat_src
+      logical :: cond_reg_first = .True.
+      integer :: noneq_debug, noneq_return
+      common /noneq_output/ noneq_debug, noneq_return
+      character(len=200) :: cr_line
+      character(len=40) :: cr_file
+      character(len=20) :: cr_spec
+      real*8 :: cr_vmr
+      integer :: cr_k, cr_ios, cr_best(nr_cond)
+      logical :: cr_exist
       character(len=100) dummy_header
       real*8 :: dummy_wn, dummy_P
       integer abund_freq,icalc_abund
@@ -13214,8 +13370,12 @@ C this subroutine's own "it" (below) is an unrelated loop index.
       character(len=200) virga_dummy_line
 C CNDNSA depletion locals
       character(len=20) stoich_name, elem_sym_tmp, mmr_name
-      real*8 :: stoich_molmass, mmr_c_in(ndp,nr_cond), f_gas_val
-      real*8 :: mmr_t_in(ndp,nr_cond), qt_deep, mmr_lost
+      real*8 :: stoich_molmass, f_gas_val, qt_deep
+C Condensation record, set whenever VIRGA=1 (read by CNDNSA, later D1)
+      real*8 :: mmr_c_in(ndp,nr_cond), mmr_t_in(ndp,nr_cond)
+      real*8 :: mmr_v_cond(ndp,nr_cond), mmr_lost_cond(ndp,nr_cond)
+      common /virga_cond/ mmr_c_in, mmr_t_in, mmr_v_cond,
+     >   mmr_lost_cond
       real*8 :: sedflux_in(ndp,nr_cond)
 C Shared with SOLVE, which computes FFL(k) from this + /latent_thermo/.
       common /latent_sedflux/ sedflux_in
@@ -13294,16 +13454,6 @@ C CALCULATE THE PARTIAL PRESSURE
         noneq_ptot_out(k) = ptot(k)
       end do
 
-C Ramp counter: counts iterations since the last chemistry/virga
-C recompute, regardless of whether one happens this call.
-      if (ivirga_on.eq.1) then
-        if (icalc_abund.eq.1) then
-          virga_ramp_it = 1
-        else
-          virga_ramp_it = virga_ramp_it + 1
-        endif
-      endif
-
       if (icalc_abund .eq. 1) then
 C Reset to the full (undepleted) abundance every cycle -- virga_depl
 C only overwrites specific elements below, once virga has run.
@@ -13367,10 +13517,6 @@ C a known, deliberate, and very minor mismatch.
       enddo
 
       if (ivirga_on.eq.1) then
-C Ramp length for the worst-condensing layer (iterations); weaker
-C layers ramp proportionally faster. Floor avoids a rounded-to-zero ramp.
-      virgaramp = 10
-      virgaramp_min = 2
       if (nwtot.gt.nwreal) then
        write(*,*) "Number of wavelengths after OS calc", nwtot,
      >  "exceeds virga opacity array dimension nwreal", nwreal,
@@ -13378,6 +13524,8 @@ C layers ramp proportionally faster. Floor avoids a rounded-to-zero ramp.
        stop
       endif
 
+C Registry is read once; it stays fixed for the whole run.
+      if (cond_reg_first) then
       open(unit=23961, file='virga_condensates.dat', status='old')!read in condensates to be considered in virga
       do i=1,nr_cond
        read(23961,'(A)') condensates(i)
@@ -13385,7 +13533,6 @@ C layers ramp proportionally faster. Floor avoids a rounded-to-zero ramp.
        do j=1,543 !number of molecues in molnames
        if (trim(molnames(j)).eq.trim(condensates(i))) then
             molnames_index=j
-            cond_pp_init(i) = ppallmol(ntau,molnames_index)
             cond_molidx(i) = molnames_index
        exit
        endif
@@ -13409,9 +13556,70 @@ C     has extra entries that would otherwise be silently ignored.
        stop 'check virga_condensates.dat against nr_cond'
       endif
       close(23961)
+      cond_sup_src = 0
+      cond_noneq_idx = 0
+      cond_col = 0.d0
+      cond_lat_src = 0
+      cond_vmr_bot = 0.d0
+      cond_mu_bot = 0.d0
+C Before the first solve there is no noneq water: use the INITAB bottom
+C value the solver starts from (deepest start layer wins, as in INITAB).
+      if (noneq_on.eq.1 .and. noneq_init_abund_on.eq.1
+     >    .and. noneq_return.eq.1) then
+        cr_best = 0
+        cr_file = './data/noneq_init_abund.dat'
+        inquire(file=cr_file, exist=cr_exist)
+        if (.not.cr_exist) cr_file = './data/krome_init_abund.dat'
+        open(unit=249, file=cr_file, status='old', action='read')
+        do
+          read(249,'(A)',iostat=cr_ios) cr_line
+          if (cr_ios.ne.0) exit
+          if (len_trim(cr_line).eq.0) cycle
+          if (cr_line(1:1).eq.'#') cycle
+          read(cr_line,*,iostat=cr_ios) cr_spec, cr_vmr
+          if (cr_ios.ne.0) cycle
+          cr_k = -1
+          read(cr_line,*,iostat=cr_ios) cr_spec, cr_vmr, cr_k
+          cr_k = max(cr_k,1)
+          if (cr_k.gt.ntau) cycle
+          do i=1,nr_cond
+            if (trim(cr_spec).eq.trim(condensates(i)) .and.
+     >          cr_k.ge.cr_best(i)) then
+              cond_vmr_bot(i) = cr_vmr
+              cond_sup_src(i) = 2
+              cr_best(i) = cr_k
+            endif
+          enddo
+        enddo
+        close(249)
+      endif
+      cond_reg_first = .False.
+      endif
+
+C Supply = the chemistry's bottom-layer vapour once it feeds back to
+C MARCS (KROMER=1), else GGchem: VIRGA sees the model's own water.
+      do i=1,nr_cond
+        if (cond_sup_src(i).ge.2) then
+          cond_pp_init(i) = cond_vmr_bot(i) * ptot(ntau)
+        else
+          cond_pp_init(i) = ppallmol(ntau,cond_molidx(i))
+        endif
+      enddo
+C Mean mass from the same noneq solve as the supply (amu), else GGchem
+      virga_mmw = ggmu(ntau)
+      if (maxval(cond_sup_src).ge.3 .and. cond_mu_bot.gt.0.d0)
+     >  virga_mmw = cond_mu_bot
+      open(unit=7790, file='marcs_debug.log', position='append')
+      do i=1,nr_cond
+        write(7790,'(A,A,ES12.4,A,I2)') 'VIRGA supply ',
+     >    trim(condensates(i)), cond_pp_init(i), ' dyn/cm2, src ',
+     >    cond_sup_src(i)
+      enddo
+      write(7790,'(A,F10.4)') 'VIRGA mean molecular weight ', virga_mmw
+      close(7790)
 
       open(unit=369, file='marcs2virga.dat', status='replace')!generate input file for virga
-      write(369,*) '# mean molecular weight',ggmu(ntau)
+      write(369,*) '# mean molecular weight',virga_mmw
       write(369,*) '# metallicity',metal_z
       write(369,*) '# surface gravity',grav
       write(369,*) '# Begin Condensates'
@@ -13514,48 +13722,30 @@ C TODO: under-relax x_virga/s_virga here (SAVE'd old values, blend
 C weight ~0.4) to damp cloud on/off flips -- deferred until OPAC merges them (~line 7392).
       close(255)
 
-C Ramp length from condensate strength (floored, capped to iterations
-C left), then virga_frac. Driven by CNDNSA's condensate mmr when it's
-C on; falls back to LATENT's sedimentation flux (same underlying virga
-C output, just a different proportional quantity) when only LATENT is.
-      if (cndnsa.eq.1) then
+C No ramp (removed 2026-12-08): every consumer takes VIRGA's output
+C at full strength until a damping scheme is agreed.
+C A&M (2001): qt only decreases above the cloud base, so water lost is
+C deep total minus local vapour, also in clear layers above the cloud.
+      do i=1,nr_cond
+        qt_deep = mmr_t_in(ntau,i)
         do k=1,ntau
-          cond_strength(k) = sum(mmr_c_in(k,:))
+          mmr_v_cond(k,i) = mmr_t_in(k,i) - mmr_c_in(k,i)
+          mmr_lost_cond(k,i) = max(qt_deep - mmr_v_cond(k,i), 0.d0)
         enddo
-      else if (latent.eq.1) then
+      enddo
+      open(unit=251, file='virga_cond_diag.dat', status='replace')
+      write(251,*) 'iteration ', it_outer
+      do i=1,nr_cond
+        write(251,*) 'Condensate: ', trim(condensates(i))
+        write(251,*) 'layer  T[K]  ptot[dyn/cm2]  qc  qt  qv  lost',
+     >    '  sedflux[g/cm2/s]'
         do k=1,ntau
-          cond_strength(k) = sum(abs(sedflux_in(k,:)))
+          write(251,'(I4,7ES13.5)') k, t(k), ptot(k), mmr_c_in(k,i),
+     >      mmr_t_in(k,i), mmr_v_cond(k,i), mmr_lost_cond(k,i),
+     >      sedflux_in(k,i)
         enddo
-      endif
-      if (cndnsa.eq.1 .or. latent.eq.1) then
-      cond_strength_max = maxval(cond_strength)
-      iterations_remaining = itmax_outer - it_outer + 1
-      warn_truncated = .false.
-      do k=1,ntau
-        if (cond_strength(k).le.0.d0) then
-          target_length = 1
-        else
-          target_length = max(virgaramp_min,
-     >      nint(virgaramp * cond_strength(k) / cond_strength_max))
-        endif
-        ramp_length(k) = min(target_length, iterations_remaining)
-        if (ramp_length(k).lt.target_length) warn_truncated = .true.
       enddo
-      if (warn_truncated) then
-        open(unit=7790, file='marcs_debug.log', position='append')
-        write(7790,*) 'WARNING: virga ramp truncated below its target',
-     >    ' at iteration',it_outer,'/',itmax_outer,' --',
-     >    iterations_remaining,'iterations remained.'
-        close(7790)
-      endif
-      do k=1,ntau
-        virga_frac(k) = min(1.0d0,
-     >    dble(virga_ramp_it)/dble(ramp_length(k)))
-      enddo
-C onemor confirmation pass: test real, full-strength physics before
-C letting the model declare convergence, regardless of ramp progress.
-      if (onemor.eq.1) virga_frac = 1.0d0
-      endif
+      close(251)
 
       if (latent.eq.1) then
       open(unit=254, file='sedflux_diag.dat', status='replace')
@@ -13597,17 +13787,9 @@ C Static per-condensate molar mass + elemental stoichiometry.
      >        trim(elem_sym_tmp)
             stop 'check virga_condensate_stoich.dat against abcname'
           endif
-C Ackerman & Marley (2001): qt (vapor+condensate) only ever decreases
-C with altitude above the cloud base -- nothing makes it recover. So
-C depletion = deep total minus CURRENT vapor (qt-qc), not local
-C condensate alone, or layers above the cloud wrongly see full
-C strength again the moment local condensate happens to be zero.
-          qt_deep = mmr_t_in(ntau,i)
           do k=1,ntau
-            mmr_lost = qt_deep - (mmr_t_in(k,i) - mmr_c_in(k,i))
-            mmr_lost = max(mmr_lost, 0.d0)
             elem_depletion(eindex,k) = elem_depletion(eindex,k)
-     >        + virga_frac(k) * elem_count_tmp * mmr_lost
+     >        + elem_count_tmp * mmr_lost_cond(k,i)
      >          * avogadro / stoich_molmass
           enddo
         enddo
@@ -13669,13 +13851,12 @@ C live ppallmol is the post-depletion value actually used downstream).
       do n=1,natms
         if (maxval(elem_depletion(n,:)).gt.0.d0) then
           write(252,*) 'Element: ', trim(abcname(n))
-          write(252,*) 'layer  f_gas  abinit  abundforgg_depleted',
-     >      '  virga_frac'
+          write(252,*) 'layer  f_gas  abinit  abundforgg_depleted'
           do k=1,ntau
             f_gas_val = 1.d0 - elem_depletion(n,k) * xmh
      >        * mean_mass_per_H / 10.d0**(abinit(n)-12.d0)
             write(252,*) k, max(f_gas_val,1.d-10), abinit(n),
-     >        abundforgg_depleted(n,k), virga_frac(k)
+     >        abundforgg_depleted(n,k)
           enddo
         endif
       enddo
@@ -14702,6 +14883,17 @@ C network species ending in _BURIED/_AQUA are detected and refused
       logical:: first_call = .True.
       logical:: first_not_call = .True.
       integer:: noneq_photo_on
+C Condensate registry (filled by OSTABLOOK from virga_condensates.dat)
+      real*8 :: cond_vmr_bot(nr_cond), cond_mu_bot
+      integer :: cond_molidx(nr_cond), cond_noneq_idx(nr_cond)
+      integer :: cond_sup_src(nr_cond)
+      character(len=50) condensates(nr_cond)
+      common /cond_reg/ cond_vmr_bot, cond_mu_bot, cond_molidx,
+     >   cond_noneq_idx,
+     >   cond_sup_src
+      common /cond_regc/ condensates
+      integer :: ivirga_on, cndnsa, clouds, latent
+      common /virga/ ivirga_on, cndnsa, clouds, latent
 C INITAB per layer: an entry holds from its start layer to the next
       real*8, save :: init_vmr(ndp,nsp)
       real*8, save :: init_hold_k(ndp,nsp)
@@ -14773,6 +14965,14 @@ C INITAB 4th column: floor fraction 0..1 of the listed mixing ratio
       real*8, save :: init_hold(nsp) = 0.0d0
       real*8 :: hold_read
       real*8 :: n_floor_req(ntau,nsp)
+C D1 condensation ceiling [cm-3] per layer and species (0 = none)
+      real*8 :: n_ceil_req(ntau,nsp), pv_cond, cond_pvap
+      external cond_pvap
+      logical, save :: cond_warned = .False.
+      real*8 :: n_cond_col(ntau,nsp)
+      real*8 :: cond_col(ndp,nr_cond)
+      integer :: cond_lat_src(nr_cond)
+      common /cond_rain/ cond_col, cond_lat_src
 C untracked gas [cm-3], its mass [g cm-3] and the factor it is given back
       real*8 :: n_untr(ntau), rho_untr(ntau), u_scale(ntau)
       real*8 :: x_trk, n_trk, rho_trk
@@ -15064,6 +15264,18 @@ C log the applied layer profile of every pinned species
      >  ' CNVCRI=',conv_crit
       if (noneq_tmax.lt.1.0d6) write(*,*)
      >  'WARNING: tMAX is short for the coupled solve (old decks?)'
+C Network index of each condensing species; 0 = not in this network.
+      if (ivirga_on.eq.1) then
+        do j=1,nr_cond
+          cond_noneq_idx(j) = 0
+          do i=1,nsp
+            if (trim(chem_spec(i)).eq.trim(condensates(j)))
+     >        cond_noneq_idx(j) = i
+          enddo
+          if (cond_noneq_idx(j).eq.0) write(*,*) 'WARNING: condensate ',
+     >      trim(condensates(j)),' not in network, VIRGA supply GGchem'
+        enddo
+      endif
       first_call=.False.
       endif
       do k = 1,ntau
@@ -15129,6 +15341,25 @@ C negative n_floor_req marks a fixed cell for the solver
               endif
             enddo
           endif
+        enddo
+      endif
+C D1 ceiling: n_sat from VIRGA's vapour pressure at RH = 1 (supsat = 0),
+C for registry condensates in the network, only with CNDNSA=1.
+      n_ceil_req(:,:) = 0.0d0
+      if (ivirga_on.eq.1 .and. cndnsa.eq.1) then
+        do j=1,nr_cond
+          i = cond_noneq_idx(j)
+          if (i.le.0) cycle
+          pv_cond = cond_pvap(condensates(j), T(1))
+          if (pv_cond.lt.0.0d0) then
+            if (.not.cond_warned) write(*,*) 'WARNING: no saturation',
+     >        ' curve for ',trim(condensates(j)),', no ceiling'
+            cond_warned = .True.
+            cycle
+          endif
+          do k=1,ntau
+            n_ceil_req(k,i) = cond_pvap(condensates(j), T(k))*Pcon(k)
+          enddo
         enddo
       endif
 C PIN-DIAG 2026-10-09: dump num_den right after pinning, before any
@@ -15313,8 +15544,20 @@ C mu_metpe still holds the GGchem mean mass over all gas here
      >    nwreal,
      >    noneq_photo_on, noneq_photo_scale, conv_crit, conv_rate,
      >    noneq_tmax, dt_start, dt_max, sf_flux, sf_vdep,
-     >    sf_layer_sp, esc_vel, mixscale_eff, n_floor_req, it,
-     >    t_reached, n_untr, u_scale)
+     >    sf_layer_sp, esc_vel, mixscale_eff, n_floor_req, n_ceil_req,
+     >    n_cond_col, it, t_reached, n_untr, u_scale)
+C Latent heat follows the ceiling only when noneq water feeds back
+      if (ivirga_on.eq.1) then
+        do j=1,nr_cond
+          i = cond_noneq_idx(j)
+          cond_lat_src(j) = 0
+          cond_col(:,j) = 0.0d0
+          if (i.le.0 .or. noneq_return.ne.1) cycle
+          if (maxval(n_ceil_req(:,i)).le.0.0d0) cycle
+          cond_col(1:ntau,j) = n_cond_col(:,i)
+          cond_lat_src(j) = 1
+        enddo
+      endif
       deallocate(actinic_flux)
 C report how closely the fixed cells kept their listed value
       ncount = 0
@@ -15397,6 +15640,17 @@ C start from GGchem for all gas; u_scale is 1 unless noneq_closure=2
             noneq_extra_pp(k,i) = num_den(k,index_not(i))/Pcon(k)
           enddo
         enddo
+C Bottom-layer vapour of each condensing species: next VIRGA supply
+        if (ivirga_on.eq.1) then
+          do j=1,nr_cond
+            if (cond_noneq_idx(j).gt.0) then
+              cond_vmr_bot(j) = num_den(ntau,cond_noneq_idx(j))
+     >          / (ptot(ntau)*Pcon(ntau))
+              cond_sup_src(j) = 3
+            endif
+          enddo
+          cond_mu_bot = mu_metpe(ntau) / 1.66053906660d-24
+        endif
       endif
 
       if (noneq_photo_on.eq.1) then
@@ -15439,6 +15693,8 @@ C conv_skip(i): species i is not part of the convergence test
       logical, allocatable :: conv_skip(:)
 C n_floor(k,i) [cm-3]: n is pushed back up when below it (0 = none)
       real*8, allocatable :: n_floor(:,:)
+C n_ceil(k,i) [cm-3]: vapour above it condenses out (0 = none)
+      real*8, allocatable :: n_ceil(:,:)
       integer :: n_rhs_calls = 0, n_jac_calls = 0
       end module noneq_dlsode_mod
 
@@ -15526,8 +15782,8 @@ C a floor only adds particles: it is a source, never a sink
       subroutine noneq_dlsode_solve(ntau, num_den, T, mdens, wt, cf,
      >  idx_M_in, flux_rev, nwr, photo_on, photo_scale, conv_crit,
      >  conv_rate, t_end, h_first, h_max, sf_flux, sf_vdep, sf_layer,
-     >  esc_vel_in, mixscale, n_floor_in, it_out, t_reached,
-     >  n_untr, u_scale)
+     >  esc_vel_in, mixscale, n_floor_in, n_ceil_in, n_cond_col,
+     >  it_out, t_reached, n_untr, u_scale)
 C Chemistry + eddy mixing of the whole column as ONE stiff ODE system
 C (DLSODE, banded analytic Jacobian). State y((k-1)*ns+i), k=1 = top.
 C Chunks end at t_end/2**(max_chunks-1), doubling; after each chunk the
@@ -15542,8 +15798,9 @@ C according to noneq_closure (see noneq_parameter.inc).
       real*8 mixscale, sf_flux(nmols), sf_vdep(nmols), dzb
       real*8 esc_vel_in(nmols)
       integer sf_layer(nmols)
-      real*8 n_floor_in(ntau,nmols)
-      real*8 n_untr(ntau), u_scale(ntau)
+      real*8 n_floor_in(ntau,nmols), n_ceil_in(ntau,nmols)
+      real*8 n_cond_col(ntau,nmols)
+      real*8 n_untr(ntau), u_scale(ntau), c_exc, c_band, c_rem
 C gas count over M at start and end of the solve, before any closure
       real*8 e_start(ntau), e_end, n_fix, d_max, d_end
       integer k_max
@@ -15575,8 +15832,9 @@ C gas count over M at start and end of the solve, before any closure
       allocate(temp(ntau), mix_below(ntau), mix_above(ntau),
      >  mix_loss(ntau))
       allocate(photo_rates(size(photoBinRates),ntau))
-      allocate(n_floor(ntau,nmols))
+      allocate(n_floor(ntau,nmols), n_ceil(ntau,nmols))
       n_floor(:,:) = n_floor_in(:,:)
+      n_ceil(:,:) = n_ceil_in(:,:)
       temp(:) = T(:)
       do k = 1, ntau
         mix_below(k) = 0.0d0
@@ -15822,6 +16080,35 @@ C closure rescales only the free species; fixed cells keep their value
         endif
       enddo
       close(7788)
+C ceiling diagnostic: saturation ratio and removal rate of the end state
+C n_cond_col: removal per layer [cm-2 s-1] for the latent heat in SOLVE
+      n_cond_col(:,:) = 0.0d0
+      if (maxval(n_ceil).gt.0.0d0) then
+        open(unit=7789, file='noneq_condensation.dat',
+     >    position='append')
+        write(7789,'(A,I4,A)') '# it',it_out,'  species layer T[K]'
+     >    //' n[cm-3] n_sat[cm-3] S removal[cm-3 s-1]'
+     >    //' column[cm-2 s-1] fixed'
+        do i = 1, nmols
+          if (maxval(n_ceil(:,i)).le.0.0d0) cycle
+          do k = 1, ntau
+            c_band = noneq_cond_band*n_ceil(k,i)
+            c_exc = num_den(k,i) - n_ceil(k,i)
+            c_rem = 0.0d0
+            if (c_exc.ge.c_band) then
+              c_rem = c_exc/noneq_cond_tau
+            else if (c_exc.gt.-c_band) then
+              c_rem = (c_exc+c_band)**2/(4.0d0*c_band)/noneq_cond_tau
+            endif
+            if (n_floor(k,i).lt.0.0d0) c_rem = 0.0d0
+            n_cond_col(k,i) = c_rem*wt(k)/mdens(k)
+            write(7789,'(A12,I4,F9.2,5ES12.4,L3)') nm(i), k, T(k),
+     >        num_den(k,i), n_ceil(k,i), num_den(k,i)/n_ceil(k,i),
+     >        c_rem, n_cond_col(k,i), n_floor(k,i).lt.0.0d0
+          enddo
+        enddo
+        close(7789)
+      endif
       if (noneq_debug.eq.1) then
       write(*,'(A,I3,A,I2,A,ES10.3,A,I3,A,F9.6,A,F9.6)') 'CLOSURE it=',
      >  it_out,' mode=',noneq_closure,' max|E_end-E_start|=',d_max,
@@ -15836,7 +16123,29 @@ C solver statistics go to the debug file to keep the slurm output short
       close(7790)
       deallocate(state, state_prev_chunk, rwork, atolv, iwork)
       deallocate(temp, mix_below, mix_above, mix_loss, photo_rates,
-     >  surf_source, surf_sink, surf_layer, n_floor, esc_sink)
+     >  surf_source, surf_sink, surf_layer, n_floor, n_ceil, esc_sink)
+      return
+      end
+
+      real*8 function cond_pvap(name, temp_k)
+C Saturation vapour pressure [dyn/cm2] as VIRGA's pvaps.py (Buck 1981,
+C do_buck=True); -1 for a condensate without a curve here.
+      implicit none
+      character(len=*) name
+      real*8 temp_k, tc
+      cond_pvap = -1.0d0
+      if (trim(name).eq.'H2O') then
+        tc = temp_k - 273.16d0
+        if (temp_k.lt.273.16d0) then
+          cond_pvap = 6.1115d3*exp((23.036d0 - tc/333.7d0)*tc
+     >      /(tc + 279.82d0))
+        else if (temp_k.lt.1048.0d0) then
+          cond_pvap = 6.1121d3*exp((18.729d0 - tc/227.3d0)*tc
+     >      /(tc + 257.87d0))
+        else
+          cond_pvap = 600.0d6
+        endif
+      endif
       return
       end
 
@@ -15848,7 +16157,7 @@ C solver statistics go to the debug file to keep the slurm output short
       implicit none
       integer neq, k, i, i0
       real*8 t, y(neq), ydot(neq), nin(nspec), dnf(nspec), tend
-      real*8 deficit, ramp, band
+      real*8 deficit, ramp, band, excess
       n_rhs_calls = n_rhs_calls + 1
       do k = 1, n_layers
         i0 = (k-1)*n_species
@@ -15882,6 +16191,19 @@ C smooth ramp: 0 above floor+band, linear below floor-band
             endif
             ydot(i0+i) = ydot(i0+i) + ramp/noneq_floor_tau
           endif
+          if (n_ceil(k,i).gt.0.0d0) then
+C ceiling: mirror of the floor, removes vapour above n_sat (D1)
+            band = noneq_cond_band*n_ceil(k,i)
+            excess = y(i0+i) - n_ceil(k,i)
+            if (excess.ge.band) then
+              ramp = excess
+            else if (excess.gt.-band) then
+              ramp = (excess+band)**2/(4.0d0*band)
+            else
+              ramp = 0.0d0
+            endif
+            ydot(i0+i) = ydot(i0+i) - ramp/noneq_cond_tau
+          endif
         enddo
         if (idx_M.gt.0) ydot(i0+idx_M) = 0.0d0
       enddo
@@ -15913,6 +16235,7 @@ C fixed cells last, so no chemistry, mixing or flux term can move them
       integer neq, ml, mu, nrowpd, k, i, j, i0, c
       real*8 t, y(neq), pd(nrowpd,neq)
       real*8 nin(nspec), dnf(nspec), jc(nspec), deficit, band, slope
+      real*8 excess
       n_jac_calls = n_jac_calls + 1
       pd(:,:) = 0.0d0
       do k = 1, n_layers
@@ -15951,6 +16274,17 @@ C fex first: the analytic Jacobian reads last_coe of the LAST call
               slope = (deficit+band)/(2.0d0*band)
             endif
             pd(mu+1,c) = pd(mu+1,c) - slope/noneq_floor_tau
+          endif
+          if (n_ceil(k,i).gt.0.0d0) then
+            band = noneq_cond_band*n_ceil(k,i)
+            excess = y(c) - n_ceil(k,i)
+            slope = 0.0d0
+            if (excess.ge.band) then
+              slope = 1.0d0
+            else if (excess.gt.-band) then
+              slope = (excess+band)/(2.0d0*band)
+            endif
+            pd(mu+1,c) = pd(mu+1,c) - slope/noneq_cond_tau
           endif
         enddo
       enddo

@@ -41,3 +41,14 @@
 * floor*(1+band) and is smooth (C1) so the solver does not chatter.
       real*8 noneq_floor_tau, noneq_floor_band
       parameter (noneq_floor_tau = 1.0d2, noneq_floor_band = 5.0d-2)
+
+* Condensation ceiling (D1): relaxation time [s] and band as for the
+* floor; removal starts at n_sat*(1-band), smooth (C1) like the floor.
+      real*8 noneq_cond_tau, noneq_cond_band
+      parameter (noneq_cond_tau = 1.0d2, noneq_cond_band = 5.0d-2)
+
+* K_zz: 1 Moses+2022 eq.1; 2 Gierasch&Conrath 1985, F=pi*FFC, floor
+* noneq_kzz_min [cm2/s]; 3 ./data/noneq_kzz.dat (P bar, K cm2/s), log-log.
+      integer noneq_kzz_mode
+      real*8 noneq_kzz_min
+      parameter (noneq_kzz_mode = 1, noneq_kzz_min = 1.0d5)

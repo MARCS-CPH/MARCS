@@ -1,0 +1,49 @@
+Planet / Earth-like (modern)  (all elements except H lowered by 0.6684 dex -> ~4.66x H2O at eq. chem., targets RH=100% at the deep/surface layer, 2026-10-22)
+1   12.00	H
+2   8.352	He
+3   0.38	Li
+4   0.71	Be
+5   2.03	B
+6   10.258   C
+7   13.826   N
+8   13.258   O
+9   3.89	F
+10  8.29	Ne
+11  5.50	Na
+12  6.86	Mg
+13  5.70	Al
+14  6.84	Si
+15  4.69	P
+16  6.47	S
+17  4.83	Cl
+18  5.51	Ar
+19  4.41	K
+20  5.64	Ca     21 Sc not included
+22  4.23	Ti
+23  3.33	V
+24  4.97	Cr
+25  4.72	Mn
+26  6.78	Fe
+27  4.25	Co
+28  5.56	Ni
+29  3.54	Cu
+30  3.93	Zn
+31  2.21	Ga     
+35  1.89	Br
+36  2.58	Kr
+37  1.93	Rb
+38  2.25	Sr
+40  1.91	Zr
+41  0.75	Nb
+42  1.25	Mo     43-52 not included 
+53  0.84	I
+54  1.57	Xe
+55  0.45	Cs
+56  1.50	Ba     56-72 not included 
+72  0.21	Hf
+73  -0.54	Ta
+74  0.44	W      75-79 Re,Os,Ir,Pt,Au   not included
+80  0.42	Hg     81 Tl not included
+82  1.33	Pb     83Bi, 90Th, 92U not included
+92 -1.14	U      This is Uran, but unknown from original file
+02  7.50	D
