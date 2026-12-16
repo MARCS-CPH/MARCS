@@ -60,3 +60,6 @@ slurm-*.out
 # disk; reference not reproducible from a clean clone (4 K, top layers).
 /benchmark_models/earth_archean/
 /execute_scripts/runmarcs_earth_archean
+
+# --- Rewritten by every KROME compile.
+/krome/options.log
