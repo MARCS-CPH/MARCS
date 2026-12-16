@@ -1,4 +1,4 @@
-# Earth, 81 layers, surface layer with albedo 0.13 (`w81_a013`)
+# Earth, 81 layers, surface layer with albedo 0.13 (`earth_surface_k81_a_013`, earlier `w81_a013`)
 
 Reference model of the surface work. Rosseland-depth grid of 81 layers; the lowest layer is the planet surface,
 modelled as an extra layer with its own temperature T_surf (`SURFAC=2`), Lambertian albedo below 4 um (`ALBEDO=0.13`),
@@ -24,10 +24,10 @@ Water is held on a pressure profile taken from earlier converged models (`noneq_
 | CO2 | 632 ppm (the CO2 line is a fixed density, so the mixing ratio follows the bottom pressure) |
 
 ## Files
-`w81_a013.input` deck; `start.arciv` start model; `noneq_init_abund.dat` held abundances; `noneq_surface_flux.dat` surface fluxes
+`earth_surface_k81_a_013.input` deck; `start.arciv` start model; `noneq_init_abund.dat` held abundances; `noneq_surface_flux.dat` surface fluxes
 (`species flux[molec cm-2 s-1] vdep[cm/s]`); `elabund_modern_earth_5xH2O.dat` element abundances; `stellar_spectrum_solar_modern_16937.dat`;
 `marcs2ggchem.in` GGchem template; `call_virga.py`, `virga2marcs_script.py` VIRGA drivers (FSED=5);
-`mol_names_pb_allair.dat` opacity list; `runmarcs_earth_surface_w81_a013` run script (build recipe in its header).
+`mol_names_pb_allair.dat` opacity list; `runmarcs_earth_surface_k81_a_013` run script (build recipe in its header).
 
 ## Build
 Build GGchem first and without `-j` (module order matters): `(cd GGchem/src16 && make)`. Then follow the header of the run script.

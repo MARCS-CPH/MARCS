@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=w81_a013
+#SBATCH --job-name=k81_a_013
 #SBATCH --time=08:00:00
 #SBATCH --partition=astro2_long
 #SBATCH --exclude=node682
@@ -22,13 +22,13 @@
 #   rm -f marcs.o && make SRC=marcs_new_surface.f KROME_BUILD=krome/build_earth_noneq EXEC=marcs_earth_surf_alb
 #   sed -i 's/NWREAL=16937/NWREAL=7949/' parameter.inc && rm -f marcs.o
 # Submit from the repository root:
-#   sbatch developing_models/earth_surface/w81_a013/runmarcs_earth_surface_w81_a013
+#   sbatch developing_models/earth_surface_k81_a_013/runmarcs_earth_surface_k81_a_013
 
 module load astro gdb python/mamba/2023
 CWD=$(pwd)
 TMPDIR=$(mktemp -p /dev/shm/ -u)
 
-model_dir=$CWD/developing_models/earth_surface/w81_a013
+model_dir=$CWD/developing_models/earth_surface_k81_a_013
 in_dir=${model_dir}/
 out_dir=${model_dir}/output_$(date +%Y%m%d_%H%M%S)/
 exe=marcs_earth_surf_alb
@@ -43,7 +43,7 @@ cp "$0" ${out_dir}
 mkdir $TMPDIR
 mkdir $TMPDIR/data/
 
-input_parameters=${model_dir}/w81_a013.input
+input_parameters=${model_dir}/earth_surface_k81_a_013.input
 input_arciv=${model_dir}/start.arciv
 input_elabund=${in_dir}elabund_modern_earth_5xH2O.dat
 input_opac=${model_dir}/mol_names_pb_allair.dat
