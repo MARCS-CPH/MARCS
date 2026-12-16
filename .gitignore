@@ -44,3 +44,7 @@ slurm-*.out
 /elabund.dat
 /mxms7.input
 /queue.txt
+
+# --- Earth Archean run script, removed from git 2026-12-16 and kept on
+# disk; its benchmark folder is not on this branch.
+/execute_scripts/runmarcs_earth_archean
