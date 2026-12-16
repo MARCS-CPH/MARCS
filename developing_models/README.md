@@ -6,16 +6,24 @@ test can still change, and some of them do not converge yet.
 ## K2-18b, 200x solar, with and without a water cloud
 
 All three use `marcs_cloud.f`. On a fresh checkout, first build GGchem
-(the runs call `GGchem/ggchem`) and the KROME objects in
-`krome/MARCS_build/`; neither is in git. Then build MARCS once on the
-login node and submit from the MARCS root directory:
+(the runs call `GGchem/ggchem`) and the KROME code in
+`krome/MARCS_build/`; neither is in git. The runs have chemistry off
+(NONEQ=0), so any KROME network links; the line below uses the v8
+network that made the references. Then build MARCS once on the login
+node and submit from the MARCS root directory:
 
 ```
-module load astro gdb
+module load astro gdb python/mamba/2023
 (cd GGchem/src16 && make)
-/groups/astro/tbalduin/marcs_harness/marcsh build --src marcs_cloud.f --exe marcs_cloud
+(cd krome && ./compile_KROME_k2_18b_planet.sh)
+/groups/astro/tbalduin/marcs_harness/marcsh build --src $PWD/marcs_cloud.f --exe marcs_cloud
 sbatch developing_models/k2_18b_z200/<model>/runmarcs_k2_18b_z200_<model>
 ```
+
+`marcsh` is the build and run harness on the Copenhagen cluster; it
+lives outside this repository. It compiles with the same flags as the
+Makefile, links `krome/MARCS_build/`, and first checks the code for new
+implicitly typed names.
 
 All three are in `k2_18b_z200/`:
 

@@ -14,7 +14,15 @@ CWD=$(pwd)
 TMPDIR=$(mktemp -p /dev/shm/ -u)
 
 # Restart check (ITEMAX=5) from this folder's reference run; the previous one is in old_photo/.
-# Build: KROME networks/non_eq/full_network_earth.dat -project=earth, options_photochem; EXEC=marcs_earth
+# Submit from the MARCS root directory:
+#   sbatch execute_scripts/runmarcs_modern_earth
+# Build marcs_earth once on the login node (GGchem must be built too, see README.md):
+#   (cd krome && ./krome -n networks/non_eq/full_network_earth.dat -project=earth -options=options_photochem)
+#   make KROME_BUILD=krome/build_earth EXEC=marcs_earth
+if [ ! -x ./marcs_earth ]; then
+  echo "ERROR: ./marcs_earth not found; see the build lines at the top of this script." >&2
+  exit 1
+fi
 in_dir=./benchmark_models/modern_earth/
 out_dir=./benchmark_models/modern_earth/output/
 
@@ -56,7 +64,6 @@ cp -r data/DustChem* $TMPDIR/data
 cp -r data/nasa9.dat $TMPDIR/data
 
 cp *.inc $TMPDIR/
-cp *.dat $TMPDIR/
 cp marcs_earth $TMPDIR/marcs_earth
 
 cp ${in_dir}krome_flux_rad.dat $TMPDIR/ 2>/dev/null

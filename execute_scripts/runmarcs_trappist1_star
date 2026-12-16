@@ -48,7 +48,6 @@ cp -r data/DustChem* $TMPDIR/data
 cp -r data/nasa9.dat $TMPDIR/data
 
 cp *.inc $TMPDIR/
-cp *.dat $TMPDIR/
 cp marcs $TMPDIR/
 cp $CWD/GGchem/marcs2ggchem_template.in $TMPDIR/
 cp $CWD/GGchem/marcs2gg_partpp.dat $TMPDIR/

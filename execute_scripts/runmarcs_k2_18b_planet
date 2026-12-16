@@ -61,7 +61,6 @@ cp -r data/DustChem* $TMPDIR/data
 cp -r data/nasa9.dat $TMPDIR/data
 
 cp *.inc $TMPDIR/
-cp *.dat $TMPDIR/
 cp marcs $TMPDIR/marcs
 
 cp $CWD/krome/MARCS_build/*.dat $TMPDIR/

@@ -13,11 +13,17 @@ __pycache__/
 /marcs*
 !/marcs*/
 !/marcs*.*
+# ...but not their objects and marcsh build records (the line above
+# would otherwise un-ignore marcs.o, marcs_cloud.build.json, ...).
+/marcs*.o
+/marcs*.build.json
 
 # --- KROME build output ---
 krome/build_*/
 krome/builds/
 krome/MARCS_build*/
+# project file left behind by running ./krome directly
+/krome/*.kpj
 
 # --- Run output ---
 /models/
