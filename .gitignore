@@ -55,3 +55,8 @@ slurm-*.out
 /benchmark_models/k2_18b_virga_cloudfree/
 /benchmark_models/k2_18b_virga_frozencloud/
 /benchmark_models/k2_18b_virga_frozencloud_fullstrength/
+
+# --- Earth Archean benchmark, removed from git 2026-12-16 and kept on
+# disk; reference not reproducible from a clean clone (4 K, top layers).
+/benchmark_models/earth_archean/
+/execute_scripts/runmarcs_earth_archean
