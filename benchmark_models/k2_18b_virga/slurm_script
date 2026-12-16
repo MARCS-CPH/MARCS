@@ -30,7 +30,7 @@ cp "$0" $CWD/${out_dir}
 mkdir $TMPDIR
 mkdir $TMPDIR/data/
 
-input_parameters=${in_dir}marcs_k2_18b_virga.input
+input_parameters=$CWD/${in_dir}marcs_k2_18b_virga.input
 input_elabund=$CWD${data_folder}elabund_K2_18b.dat
 input_opac=$CWD${data_folder}mol_names_72_O2O3_2026_combined.dat
 input_spectrum=$CWD${data_folder}stellar_spectrum_K2_18_7949.dat
