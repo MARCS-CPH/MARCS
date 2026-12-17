@@ -1,0 +1,103 @@
+#!/bin/bash
+#SBATCH --job-name=k81_a_034
+#SBATCH --time=08:00:00
+#SBATCH --partition=astro2_long
+#SBATCH --exclude=node682
+#SBATCH --exclusive
+#SBATCH --nodes=1
+#SBATCH --mem=0
+#SBATCH --ntasks-per-node=1
+#SBATCH --cpus-per-task=1
+#SBATCH --mail-type=NONE
+
+# Earth, 81 layers, pressure-broadened opacities, surface layer (SURFAC=2) with albedo 0.34,
+# H2O held on the converged pressure profile (noneq_init_abund.dat), convection on (KORT=5).
+# Reference model of the surface work; see README.md in this folder (code sha, job, results).
+#
+# Build once from the repository root (needs the GGchem and xsec setup in README.md):
+#   cp krome/options.log /tmp/krome_options.log.$USER
+#   (cd krome && yes '' | ./krome -n networks/non_eq/full_network_earth_v5.dat -project=earth_noneq -options=options_photochem_16937)
+#   cp /tmp/krome_options.log.$USER krome/options.log
+#   sed -i 's/NWREAL=7949/NWREAL=16937/' parameter.inc
+#   rm -f marcs.o && make SRC=marcs_new_surface.f KROME_BUILD=krome/build_earth_noneq EXEC=marcs_earth_surf_alb
+#   sed -i 's/NWREAL=16937/NWREAL=7949/' parameter.inc && rm -f marcs.o
+# Submit from the repository root:
+#   sbatch developing_models/earth_surface_k81_a_034/runmarcs_earth_surface_k81_a_034
+
+module load astro gdb python/mamba/2023
+CWD=$(pwd)
+TMPDIR=$(mktemp -p /dev/shm/ -u)
+
+model_dir=$CWD/developing_models/earth_surface_k81_a_034
+in_dir=${model_dir}/
+out_dir=${model_dir}/output_$(date +%Y%m%d_%H%M%S)/
+exe=marcs_earth_surf_alb
+krome_build=$CWD/krome/build_earth_noneq
+
+for f in $CWD/$exe $CWD/GGchem/src16/ggchem16 $krome_build/info.log; do
+  [ -e "$f" ] || { echo "missing: $f (see the build notes at the top of this script)"; exit 1; }
+done
+
+mkdir -p ${out_dir}
+cp "$0" ${out_dir}
+mkdir $TMPDIR
+mkdir $TMPDIR/data/
+
+input_parameters=${model_dir}/earth_surface_k81_a_034.input
+input_arciv=${model_dir}/start.arciv
+input_elabund=${in_dir}elabund_modern_earth_5xH2O.dat
+input_opac=${model_dir}/mol_names_pb_allair.dat
+input_spectrum=${in_dir}stellar_spectrum_solar_modern_16937.dat
+input_jonabs=$CWD/data/jonabs.dat
+input_cia=$CWD/data/cia_pairs_earth_6pair.dat
+
+cp $input_parameters  $TMPDIR/mxms7.input
+cp $input_elabund $TMPDIR/data/elabund.dat
+cp $input_opac $TMPDIR/data/mol_names.dat
+cp $input_spectrum $TMPDIR/data/stellar_spectrum.dat
+cp $input_jonabs $TMPDIR/data/jonabs.dat
+cp $input_cia $TMPDIR/data/cia_list.dat
+cp ${model_dir}/noneq_init_abund.dat $TMPDIR/data/noneq_init_abund.dat
+cp $input_arciv $TMPDIR/arcivaaa.dat
+cp $input_arciv ${out_dir}start.arciv
+cp ${in_dir}marcs2ggchem.in $TMPDIR/marcs2ggchem_template.in
+cp ${in_dir}noneq_surface_flux.dat $TMPDIR/
+
+cp $CWD/GGchem/marcs2gg_partpp.dat $TMPDIR
+cp -r $CWD/data/abinit_abmarcs.dat $TMPDIR/data
+cp -r $CWD/data/dispol_* $TMPDIR/data
+cp -r $CWD/data/DustChem* $TMPDIR/data
+cp -r $CWD/data/nasa9.dat $TMPDIR/data
+cp $CWD/$exe $TMPDIR/$exe
+
+cp $krome_build/*.dat $TMPDIR/
+cp -r $CWD/krome/ $TMPDIR/
+mkdir -p $TMPDIR/krome/MARCS_build
+cp $krome_build/info.log $TMPDIR/krome/MARCS_build/info.log
+cp -r $CWD/GGchem $TMPDIR/
+
+# VIRGA: condensate tables from the repository, driver scripts (FSED=5) from this folder
+cp $CWD/virga/virga_condensates.dat $TMPDIR/
+cp $CWD/virga/virga_condensate_stoich.dat $TMPDIR/
+cp ${in_dir}call_virga.py ${in_dir}virga2marcs_script.py $TMPDIR/
+
+cd $TMPDIR
+cp $input_parameters $input_elabund $input_opac $input_spectrum $input_cia ${out_dir}
+cp ${model_dir}/noneq_init_abund.dat ${in_dir}noneq_surface_flux.dat ${out_dir}
+
+./$exe
+MARCS_EXIT=$?
+
+if [ -f arcivaab.dat ]; then cp arcivaab.dat ${out_dir}marcs_output.arciv; fi
+if [ -f mxmodel.dat ]; then cp mxmodel.dat ${out_dir}marcs_output.dat; fi
+for f in full_output.dat noneq_final_output.dat noneq_full_output.dat noneq_flux_rad.dat \
+         noneq_expansion.dat cndnsa_diag.dat ffl_diag.dat latent_thermo_diag.dat \
+         sedflux_diag.dat surface_diag.dat virga_cond_diag.dat marcs2virga.dat virga_particle_props.dat marcs_debug.log \
+         KROME_ERROR_REPORT; do
+  if [ -f "$TMPDIR/$f" ]; then cp $TMPDIR/$f ${out_dir}; fi
+done
+cp $CWD/slurm-$SLURM_JOB_ID.out ${out_dir} 2>/dev/null
+
+rm -rf $TMPDIR
+echo "marcs exited with status $MARCS_EXIT"
+exit $MARCS_EXIT
