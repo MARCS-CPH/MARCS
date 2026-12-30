@@ -89,6 +89,7 @@ MARCS_EXIT=$?
 ### COPY FILES AFTER RUN ###
 if [ -f arcivaab.dat ]; then cp arcivaab.dat ${out_filename}.arciv; fi
 if [ -f mxmodel.dat ]; then cp mxmodel.dat ${out_filename}.dat; fi
+cp conv_event_it_*.dat ${out_dir}
 for f in marcs_debug.log full_output.dat marcs2virga.dat virga_particle_props.dat cloud_debug_dump.dat ffcffl_dump.dat mlt_dump.dat frad_dump.dat ross_nc_dump.dat virga_cond_diag.dat virga2marcs_mmr.dat virga2marcs_sedflux.dat ffl_diag.dat moist_cp_diag.dat; do if [ -f $f ]; then cp $f ${out_dir}; fi; done
 cp $CWD/slurm-$SLURM_JOB_ID.out ${out_dir} 2>/dev/null
 rm -rf $TMPDIR
