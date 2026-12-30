@@ -8768,6 +8768,15 @@ C Newton guard v2: relative limit, per-iteration log, stop after n_tbad_max
       integer :: iv, gd_bk, gd_bv, gd_k(6)
       real*8 :: gd_c(6), gd_s(6), gd_r(6), gd_x
       logical :: gd_bad
+C CONV_EVENT (2026-12-30): profile snapshot when the T criterion is
+C met, see the block before PRINT406. flux_rad_bol = net bolometric F_rad.
+      real*8 :: flux_rad_bol(ndp)
+      integer :: conv_event_layer, conv_event_digits, conv_event_status
+      integer, save :: conv_event_init = -1
+      character(len=400), save :: conv_event_dir
+      character(len=480) :: conv_event_file
+      character(len=24) :: conv_event_format
+      character(len=12) :: conv_event_number
 C
 C DIMENSIONS
       DIMENSION PTAU(NDP),ROSSP(NDP),SUMW(NDP),ROSST(NDP),ROSSPE(NDP)
@@ -9147,6 +9156,9 @@ C     CALL MSLEFT(MSA)
       open(unit=960,file='wlos.dat',status='replace')
 C WAVELENGTH LOOP
       FTOT=0.
+      do conv_event_layer=1,NTAU
+        flux_rad_bol(conv_event_layer)=0.d0
+      enddo
       write(960,*) '  J,  wlos[mu],   wn[cm-1]'
       DO 150 J=1,NWTOT
       wlambda = wlos(j)
@@ -9380,6 +9392,11 @@ C END OF WAVELENGTH LOOP
       HW1=HFLUX1*WLSTEP(J)
       FTOT=FTOT+HW1
       HW2=HFLUX2*WLSTEP(J)
+C CONV_EVENT: accumulate the net radiative flux of every layer.
+      do conv_event_layer=1,NTAU
+        flux_rad_bol(conv_event_layer)=flux_rad_bol(conv_event_layer)
+     &    +4.*PI*HFLUX(conv_event_layer)*WLSTEP(J)
+      enddo
       WAVEN=1.E4/WLOS(J)
       HSURF=MAX(1.D-99,HSURF)
       TRAD1=1.438E8/(WLOS(J)*
@@ -10193,6 +10210,36 @@ C repeatedly instead of the program stopping after the first time).
         force_abund_next = 1
       endif
 
+C CONV_EVENT: write conv_event_it_NNN.dat to $MARCS_LIVE_DIR (default
+C cwd) when TCORMX<=TCONV; NNN is zero-padded to the digits of ITMAX.
+      if ((TCORMX.LE.TCONV) .and. (.not.t_bad)) then
+        if (conv_event_init.lt.0) then
+          conv_event_init = 1
+          call get_environment_variable('MARCS_LIVE_DIR',
+     &      conv_event_dir, status=conv_event_status)
+          if (conv_event_status.ne.0 .or.
+     &      len_trim(conv_event_dir).eq.0) conv_event_dir = '.'
+        endif
+        write(conv_event_number,'(i0)') max(ITMAX,IT,1)
+        conv_event_digits = len_trim(conv_event_number)
+        write(conv_event_format,'(a,i0,a,i0,a)') '(a,a,i',
+     &    conv_event_digits,'.',conv_event_digits,',a)'
+        write(conv_event_file,conv_event_format) trim(conv_event_dir),
+     &    '/conv_event_it_',IT,'.dat'
+        open(unit=7791,file=trim(conv_event_file),status='replace')
+        write(7791,'(a,i0,a,f10.3,a,f10.3)') '# it ',IT,
+     &    '  TCORMX ',TCORMX,'  TCONV ',TCONV
+        write(7791,'(a)') '#  K   P[dyn/cm2]     T[K]    Frad/Fint'//
+     &    '   Fc/Fint     T_corr_solved'
+        do conv_event_layer=1,NTAU
+          write(7791,9812) conv_event_layer,PP(conv_event_layer),
+     &      TT(conv_event_layer),
+     &      flux_rad_bol(conv_event_layer)/(FLUX*PI),
+     &      PI*FFC(conv_event_layer)/(FLUX*PI),T(conv_event_layer)
+        enddo
+        close(7791)
+      endif
+9812  FORMAT(I4,1P5E13.4)
       PRINT406, TCORMXM,IT,KTCORMX,LOG10(TAU(KTCORMX))
       inquire(file="tcormx.dat", exist=exist)
       if (exist) then
